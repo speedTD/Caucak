@@ -5587,17 +5587,17 @@ export class FishingGameplay {
                     const t = Math.min(1.0, (this.castElapsed - 2.15) / 1.60);
                     const isHD = !!(this.rigConfig && this.rigConfig.fishingStyle === 'HO_DAU');
                     const visMarks = isHD ? 2.2 : (this.activeCalibration ? this.activeCalibration.visibleMarks : 3);
-                    const finalDist = isHD ? 1.18 : (visMarks >= 8 ? 2.25 : (visMarks >= 5 ? 1.65 : 1.32));
+                    const finalDist = isHD ? 1.24 : (visMarks >= 8 ? 2.30 : (visMarks >= 5 ? 1.72 : 1.38));
                     camDist = THREE.MathUtils.lerp(1.65, finalDist, t);
-                    camHeight = THREE.MathUtils.lerp(0.28, isHD ? 0.17 : (visMarks >= 8 ? 0.35 : 0.21), t);
-                    lookY = THREE.MathUtils.lerp(0.04, 0.02, t); // Căn chuẩn giữa Kính Ngắm Phao cao 344px
+                    camHeight = THREE.MathUtils.lerp(0.28, isHD ? 0.21 : (visMarks >= 8 ? 0.39 : 0.25), t);
+                    lookY = THREE.MathUtils.lerp(0.05, isHD ? 0.068 : 0.085, t); // Nâng điểm nhìn để phao dịch xuống dưới nhẹ, thoáng mắt cực dễ nhìn!
                 }
             } else {
                 const isHD = !!(this.rigConfig && this.rigConfig.fishingStyle === 'HO_DAU');
                 const visMarks = isHD ? 2.2 : (this.activeCalibration ? this.activeCalibration.visibleMarks : 3);
-                camDist = isHD ? 1.18 : (visMarks >= 8 ? 2.25 : (visMarks >= 5 ? 1.65 : 1.32));
-                camHeight = isHD ? 0.17 : (visMarks >= 8 ? 0.35 : 0.21);
-                lookY = 0.02; // Khớp chuẩn đường MẶT NƯỚC ở giữa Kính Ngắm Phao cao 344px!
+                camDist = isHD ? 1.24 : (visMarks >= 8 ? 2.30 : (visMarks >= 5 ? 1.72 : 1.38));
+                camHeight = isHD ? 0.21 : (visMarks >= 8 ? 0.39 : 0.25);
+                lookY = isHD ? 0.068 : 0.085; // Dịch toàn bộ ngọn phao xuống vùng giữa-dưới khung kính cao 392px cho cực kỳ thoáng và dễ soi nhịp!
             }
 
             this.pipCamera.position.set(
