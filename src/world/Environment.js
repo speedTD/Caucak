@@ -451,6 +451,132 @@ export class Environment {
         return this.weather;
     }
 
+    createRealisticWaterShaderMaterial(normalTex, baseWaterColor, halfW, halfD) {
+        return new THREE.ShaderMaterial({
+            transparent: true,
+            uniforms: {
+                uTime: { value: 0 },
+                uNormalMap: { value: normalTex },
+                uWaterColor: { value: baseWaterColor.clone() },
+                uDeepColor: { value: new THREE.Color(0x082a29) },
+                uSkyTop: { value: new THREE.Color(0x2563eb) },
+                uSkyHorizon: { value: new THREE.Color(0xeff6ff) },
+                uSunDir: { value: new THREE.Vector3(0.45, 0.55, -0.7).normalize() },
+                uSunColor: { value: new THREE.Color(0xfffbeb) },
+                uFogColor: { value: new THREE.Color(0xdbeafe) },
+                uTurbidity: { value: 0.25 },
+                uWindStrength: { value: 0.78 },
+                uNightFactor: { value: 0.0 },
+                uHalfSize: { value: new THREE.Vector2(halfW, halfD) }
+            },
+            vertexShader: `
+                uniform float uTime;
+                uniform float uWindStrength;
+                varying vec3 vWorldPos;
+                varying vec2 vUv;
+
+                void main() {
+                    vUv = uv;
+                    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+                    // Sóng Gerstner nhẹ nhàng ngoài đời thực trên mặt hồ (tăng khi trời mưa gió)
+                    float w1 = sin(worldPos.x * 0.22 + worldPos.z * 0.14 + uTime * 1.35) * 0.022;
+                    float w2 = cos(worldPos.x * 0.16 - worldPos.z * 0.28 + uTime * 1.05) * 0.018;
+                    float w3 = sin((worldPos.x + worldPos.z) * 0.42 - uTime * 1.9) * 0.008;
+                    worldPos.y += (w1 + w2 + w3) * uWindStrength;
+                    vWorldPos = worldPos.xyz;
+                    gl_Position = projectionMatrix * viewMatrix * worldPos;
+                }
+            `,
+            fragmentShader: `
+                uniform float uTime;
+                uniform sampler2D uNormalMap;
+                uniform vec3 uWaterColor;
+                uniform vec3 uDeepColor;
+                uniform vec3 uSkyTop;
+                uniform vec3 uSkyHorizon;
+                uniform vec3 uSunDir;
+                uniform vec3 uSunColor;
+                uniform vec3 uFogColor;
+                uniform float uTurbidity;
+                uniform float uWindStrength;
+                uniform float uNightFactor;
+                uniform vec2 uHalfSize;
+
+                varying vec3 vWorldPos;
+                varying vec2 vUv;
+
+                void main() {
+                    // 1. Hai lớp Normal Map trôi chéo theo chiều gió tạo gợn sóng lăn tăn cực thật
+                    vec2 uv1 = vWorldPos.xz * 0.075 + vec2(uTime * 0.026, uTime * 0.014) * uWindStrength;
+                    vec2 uv2 = vWorldPos.xz * 0.135 + vec2(-uTime * 0.019, uTime * 0.029) * uWindStrength;
+                    vec2 uv3 = vWorldPos.xz * 0.310 + vec2(uTime * 0.042, -uTime * 0.031) * uWindStrength;
+
+                    vec3 n1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
+                    vec3 n2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
+                    vec3 n3 = texture2D(uNormalMap, uv3).rgb * 2.0 - 1.0;
+
+                    vec3 tangentN = normalize(vec3(
+                        (n1.x * 0.55 + n2.x * 0.45 + n3.x * 0.28) * (0.28 + uWindStrength * 0.16),
+                        1.0,
+                        (n1.y * 0.55 + n2.y * 0.45 + n3.y * 0.28) * (0.28 + uWindStrength * 0.16)
+                    ));
+                    vec3 N = normalize(tangentN);
+                    vec3 V = normalize(cameraPosition - vWorldPos);
+                    vec3 L = normalize(uSunDir);
+
+                    // 2. Hiệu ứng Fresnel vật lý (nhìn thẳng thấy độ sâu nước & dễ soi phao; nhìn xiên phản chiếu bầu trời + mây + bóng cây)
+                    float NdotV = max(dot(N, V), 0.001);
+                    float fresnel = 0.03 + 0.97 * pow(1.0 - NdotV, 4.2);
+                    // Giữ độ phản chiếu thanh thoát để vùng nhìn xuống phao luôn sắc nét
+                    float reflFactor = clamp(fresnel * mix(0.76, 0.48, uTurbidity), 0.04, 0.78);
+
+                    // 3. Màu phản chiếu bầu trời + dải mây nhẹ + bóng rặng cây ven bờ
+                    vec3 R = reflect(-V, N);
+                    float skyT = clamp(R.y * 1.45 + 0.08, 0.0, 1.0);
+                    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(skyT, 0.65));
+                    // Bóng rặng tre / bờ cây xanh thẫm phản chiếu ở góc thấp
+                    float treeBand = smoothstep(0.24, 0.02, R.y) * smoothstep(-0.1, 0.05, R.y);
+                    vec3 treeReflCol = mix(vec3(0.06, 0.16, 0.09), vec3(0.02, 0.05, 0.06), uNightFactor);
+                    skyRefl = mix(skyRefl, treeReflCol, treeBand * 0.42);
+
+                    // 4. Màu thân nước (nông ven bờ sáng trong -> sâu giữa hồ thẫm xanh rêu)
+                    float edgeDistX = max(0.0, uHalfSize.x - abs(vWorldPos.x));
+                    float edgeDistZ = max(0.0, uHalfSize.y - abs(vWorldPos.z));
+                    float edgeDist = min(edgeDistX, edgeDistZ);
+                    float depthT = smoothstep(0.0, 12.0, edgeDist);
+                    vec3 bodyCol = mix(uWaterColor * 1.15, mix(uWaterColor, uDeepColor, 0.55), depthT);
+
+                    // Gợn sáng khúc xạ nhẹ dưới mặt nước (caustic shimmer)
+                    float caustic = sin(vWorldPos.x * 1.4 + uTime * 2.1 + n1.x * 3.0) * cos(vWorldPos.z * 1.3 - uTime * 1.7 + n2.y * 3.0);
+                    bodyCol += uWaterColor * max(0.0, caustic) * 0.07 * (1.0 - uTurbidity * 0.6) * (1.0 - uNightFactor * 0.7);
+
+                    // Trộn màu nước & phản chiếu bầu trời
+                    vec3 col = mix(bodyCol, skyRefl, reflFactor);
+
+                    // 5. Ánh nắng lấp lánh trên đỉnh sóng (Sun Specular Glints & Broad Sun Path)
+                    vec3 H = normalize(L + V);
+                    float NdotH = max(dot(N, H), 0.0);
+                    float specTight = pow(NdotH, 320.0) * 1.95;
+                    float specBroad = pow(NdotH, 36.0) * 0.24;
+                    float sunVis = mix(1.0, 0.28, uNightFactor) * (1.0 - uTurbidity * 0.35);
+                    col += uSunColor * (specTight + specBroad) * sunVis;
+
+                    // 6. Viền bọt nước rất mỏng sát mép kè đá bê tông
+                    float shoreFoam = smoothstep(0.65, 0.0, edgeDist) * (0.28 + 0.22 * sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5 + uTime * 2.6));
+                    col = mix(col, mix(vec3(0.86, 0.94, 0.95), vec3(0.28, 0.38, 0.45), uNightFactor), clamp(shoreFoam, 0.0, 0.35));
+
+                    // 7. Sương mù chiều sâu hòa quyện chân trời
+                    float camDist = length(cameraPosition - vWorldPos);
+                    float fogAmt = smoothstep(130.0, 420.0, camDist);
+                    col = mix(col, uFogColor, fogAmt * 0.85);
+
+                    float alpha = mix(0.88, 0.96, clamp(depthT * 0.7 + reflFactor * 0.4, 0.0, 1.0));
+                    gl_FragColor = vec4(col, alpha);
+                }
+            `
+        });
+    }
+
     loadLake(lakeData) {
         while (this.lakeGroup.children.length > 0) {
             this.lakeGroup.remove(this.lakeGroup.children[0]);
@@ -480,24 +606,20 @@ export class Environment {
             this.weather === 'RAINY' ? this.rainyWaterColor : this.sunnyWaterColor
         );
 
-        // 1. MẶT NƯỚC HỒ CÂU ĐÀI SÁNG DỊU, ĐỘ TƯƠNG PHẢN CAO DỄ NHÌN PHAO & TĂM CÁ
+        // 1. MẶT NƯỚC HỒ THỰC TẾ CAO CẤP (CUSTOM GLSL SHADER: SÓNG GERSTNER + DUAL NORMAL MAP + PHẢN CHIẾU FRESNEL BẦU TRỜI/MÂY + NẮNG LẤP LÁNH)
         const waterW = this.lakeHalfW * 2;
         const waterD = this.lakeHalfD * 2;
-        const waterGeo = new THREE.PlaneGeometry(waterW, waterD, 64, 48);
+        const waterGeo = new THREE.PlaneGeometry(waterW, waterD, 110, 76);
         this.waterNormalTex = createWaterNormalTexture();
-        this.waterNormalTex.repeat.set(16, 10);
+        this.waterNormalTex.wrapS = THREE.RepeatWrapping;
+        this.waterNormalTex.wrapT = THREE.RepeatWrapping;
 
-        this.waterMaterial = new THREE.MeshStandardMaterial({
-            color: this.currentWaterColor,
-            emissive: new THREE.Color(this.weather === 'RAINY' ? 0x262116 : 0x104642),
-            emissiveIntensity: 0.38,
-            roughness: 0.24,
-            metalness: 0.12,
-            normalMap: this.waterNormalTex,
-            normalScale: new THREE.Vector2(0.13, 0.13),
-            transparent: true,
-            opacity: 0.94
-        });
+        this.waterMaterial = this.createRealisticWaterShaderMaterial(
+            this.waterNormalTex,
+            this.currentWaterColor,
+            this.lakeHalfW,
+            this.lakeHalfD
+        );
 
         this.waterMesh = new THREE.Mesh(waterGeo, this.waterMaterial);
         this.waterMesh.rotation.x = -Math.PI / 2;
@@ -2508,18 +2630,18 @@ export class Environment {
         }
         this.currentWaterColor.lerp(targetWaterCol, lerpWeather);
 
-        if (this.waterMaterial) {
-            this.waterMaterial.color.copy(this.currentWaterColor);
-            // Nước giữ độ sáng dịu tự nhiên (không tối đen như kim loại), dễ soi tăm phao cả trời nắng, nhiều mây lẫn mưa
-            const targetEmissive = this.weather === 'RAINY'
-                ? new THREE.Color(0x282316)
-                : (this.weather === 'CLOUDY' ? new THREE.Color(0x16383b) : new THREE.Color(0x104642));
-            this.waterMaterial.emissive.lerp(targetEmissive, lerpWeather);
-            this.waterMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.36, 0.42, this.waterTurbidity);
-            this.waterMaterial.roughness = THREE.MathUtils.lerp(0.22, 0.36, this.waterTurbidity);
-            this.waterMaterial.metalness = THREE.MathUtils.lerp(0.14, 0.06, this.waterTurbidity);
-            const nScale = THREE.MathUtils.lerp(0.12, 0.22, this.waterTurbidity);
-            this.waterMaterial.normalScale.set(nScale, nScale);
+        if (this.waterMaterial && this.waterMaterial.uniforms) {
+            const wu = this.waterMaterial.uniforms;
+            wu.uTime.value += delta;
+            wu.uWaterColor.value.copy(this.currentWaterColor);
+
+            const targetDeep = this.weather === 'RAINY'
+                ? new THREE.Color(0x1f1c14)
+                : (this.weather === 'CLOUDY' ? new THREE.Color(0x0c282b) : new THREE.Color(0x082a29));
+            wu.uDeepColor.value.lerp(targetDeep, lerpWeather);
+            wu.uTurbidity.value = this.waterTurbidity;
+            const targetWind = this.weather === 'RAINY' ? 1.45 : (this.weather === 'CLOUDY' ? 0.95 : 0.72);
+            wu.uWindStrength.value = THREE.MathUtils.lerp(wu.uWindStrength.value, targetWind, lerpWeather);
         }
 
         // Cập nhật bầu trời, mây Volumetric FBM và ánh sáng theo Thời Tiết + Giờ Trong Ngày (Bình Minh / Trưa / Hoàng Hôn / Câu Đêm từ 18:00)
@@ -2528,11 +2650,25 @@ export class Environment {
         const isSunset = h >= 16.5 && h < 18.0;
         const isNight = h >= 18.0 || h < 5.8;
 
-        if (this.waterMaterial && isNight) {
-            // Ban đêm từ 18:00 mặt nước thẫm màu xanh đêm dịu để làm nổi bật Phao Đêm OLED phát sáng rực rỡ!
-            this.waterMaterial.color.lerp(new THREE.Color(0x091f2c), lerpWeather * 1.4);
-            this.waterMaterial.emissive.lerp(new THREE.Color(0x061624), lerpWeather * 1.4);
-            this.waterMaterial.emissiveIntensity = 0.24;
+        if (this.waterMaterial && this.waterMaterial.uniforms) {
+            const wu = this.waterMaterial.uniforms;
+            wu.uNightFactor.value = THREE.MathUtils.lerp(wu.uNightFactor.value, isNight ? 1.0 : 0.0, lerpWeather * 1.4);
+            if (isNight) {
+                wu.uWaterColor.value.lerp(new THREE.Color(0x091f2c), lerpWeather * 1.4);
+                wu.uDeepColor.value.lerp(new THREE.Color(0x040f19), lerpWeather * 1.4);
+            }
+            if (this.sunLight) {
+                wu.uSunDir.value.copy(this.sunLight.position).normalize();
+                wu.uSunColor.value.copy(this.sunLight.color);
+            }
+            if (this.skyMesh && this.skyMesh.material && this.skyMesh.material.uniforms) {
+                const su = this.skyMesh.material.uniforms;
+                if (su.topColor) wu.uSkyTop.value.copy(su.topColor.value);
+                if (su.bottomColor) wu.uSkyHorizon.value.copy(su.bottomColor.value);
+            }
+            if (this.scene.fog && this.scene.fog.color) {
+                wu.uFogColor.value.copy(this.scene.fog.color);
+            }
         }
 
         if (this.skyMesh && this.skyMesh.material && this.skyMesh.material.uniforms) {

@@ -4,6 +4,7 @@ import { BAIT_SHOP_ITEMS } from './data/BaitShopData.js';
 import { LAKES_DATA } from './data/LakesData.js';
 import { Environment } from './world/Environment.js';
 import { PlayerController } from './world/PlayerController.js';
+import { modelAssetLoader } from './world/ModelAssetLoader.js';
 import { FishBubbleSystem } from './systems/FishBubbleSystem.js';
 import { FishingGameplay, FISHING_STATES } from './systems/FishingGameplay.js';
 import { BaitMixingSystem } from './systems/BaitMixingSystem.js';
@@ -16,6 +17,7 @@ class GameApp {
         this.clock = new THREE.Clock();
 
         this.initThree();
+        modelAssetLoader.init();
         this.initSystems();
         this.initEventListeners();
 
@@ -43,14 +45,79 @@ class GameApp {
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.08;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.autoClear = false;
         this.container.appendChild(this.renderer.domElement);
+
+        // Tạo bản đồ phản chiếu bầu trời HDRI (PMREM Environment Map) để mặt nước, vảy cá ướt, cần carbon & đồ inox phản chiếu ánh sáng thật như ngoài đời!
+        this.initProceduralHDRIEnvironment();
 
         window.addEventListener('resize', () => {
             this.camera.aspect = window.innerWidth / window.innerHeight;
             this.camera.updateProjectionMatrix();
             this.renderer.setSize(window.innerWidth, window.innerHeight);
         });
+    }
+
+    initProceduralHDRIEnvironment() {
+        try {
+            const pmrem = new THREE.PMREMGenerator(this.renderer);
+            pmrem.compileEquirectangularShader();
+
+            const envScene = new THREE.Scene();
+            const envSkyGeo = new THREE.SphereGeometry(50, 32, 16);
+            const envSkyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    uTop: { value: new THREE.Color(0x1d4ed8) },
+                    uMid: { value: new THREE.Color(0x7dd3fc) },
+                    uHorizon: { value: new THREE.Color(0xf8fafc) },
+                    uGround: { value: new THREE.Color(0x1f3a2e) },
+                    uSunDir: { value: new THREE.Vector3(0.45, 0.55, -0.7).normalize() }
+                },
+                vertexShader: `
+                    varying vec3 vDir;
+                    void main() {
+                        vDir = normalize(position);
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uTop;
+                    uniform vec3 uMid;
+                    uniform vec3 uHorizon;
+                    uniform vec3 uGround;
+                    uniform vec3 uSunDir;
+                    varying vec3 vDir;
+                    void main() {
+                        float y = vDir.y;
+                        vec3 col;
+                        if (y >= 0.0) {
+                            col = mix(uHorizon, uMid, smoothstep(0.0, 0.28, y));
+                            col = mix(col, uTop, smoothstep(0.25, 0.85, y));
+                        } else {
+                            col = mix(uHorizon * 0.72, uGround, smoothstep(0.0, -0.35, y));
+                        }
+                        float sunDot = max(dot(normalize(vDir), uSunDir), 0.0);
+                        col += vec3(1.0, 0.94, 0.80) * pow(sunDot, 48.0) * 2.2;
+                        col += vec3(1.0, 0.96, 0.88) * pow(sunDot, 6.0) * 0.28;
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            envScene.add(new THREE.Mesh(envSkyGeo, envSkyMat));
+
+            const envRT = pmrem.fromScene(envScene, 0.02);
+            this.scene.environment = envRT.texture;
+            if ('environmentIntensity' in this.scene) {
+                this.scene.environmentIntensity = 0.88;
+            }
+            envSkyGeo.dispose();
+            envSkyMat.dispose();
+            pmrem.dispose();
+        } catch (err) {
+            console.warn('HDRI PMREM init skipped:', err);
+        }
     }
 
     initSystems() {
@@ -206,6 +273,7 @@ class GameApp {
 
         this.gameplay.update(delta);
         this.environment.update(delta, this.bubbleSystem);
+        modelAssetLoader.update(delta);
         this.network.update(delta, this.bubbleSystem);
         this.network.syncLocalPlayerState(
             delta,

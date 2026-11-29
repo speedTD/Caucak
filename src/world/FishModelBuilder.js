@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SPECIES } from '../data/FishProfiles.js';
+import { modelAssetLoader } from './ModelAssetLoader.js';
 
 // BỘ DỰNG MÔ HÌNH CÁ 3D CHÂN THỰC CAO CẤP (VẢY XẾP NGÓI BUMP 3D • NẮP MANG • ĐƯỜNG BÊN • TIA VÂY • MẮT KÍNH GIÁC MẠC • KHUYÊN VÀNG)
 // Hỗ trợ 5 loài đặc trưng: Cá Chép, Cá Chép Củ, Cá Trắm Đen, Cá Trắm Cỏ, Cá Rô Phi
@@ -392,20 +393,25 @@ export function buildRealisticFish(speciesKey, weight = 5, opts = {}) {
     const { map: scaleMap, bumpMap: scaleBumpMap } = getSpeciesTextures(sp.key);
     const finRayMap = getFinRayTexture(sp.key);
 
-    // 1. THÂN CÁ 3D CÓ LỚP NHỚT BÓNG NƯỚC (CLEARCOAT) & VẢY NỔI BUMP MAP
+    // 1. THÂN CÁ 3D CÓ LỚP NHỚT BÓNG ƯỚT PBR (CLEARCOAT + SHEEN + HDRI REFLECTION) & VẢY NỔI BUMP MAP
     const bodyGeo = buildBodyGeometry(len, shape, v, isOldCarp);
     const bodyMat = new THREE.MeshPhysicalMaterial({
         vertexColors: true,
         map: scaleMap,
         bumpMap: scaleBumpMap,
-        bumpScale: isOldCarp ? 0.011 : 0.0075,
-        roughness: shape === 'black' ? 0.20 : 0.26,
-        metalness: shape === 'black' ? 0.42 : 0.34,
-        clearcoat: 0.75,
-        clearcoatRoughness: 0.15,
+        bumpScale: isOldCarp ? 0.013 : 0.009,
+        roughness: shape === 'black' ? 0.16 : 0.21,
+        metalness: shape === 'black' ? 0.48 : 0.38,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        sheen: 0.35,
+        sheenRoughness: 0.25,
+        envMapIntensity: 1.35,
         side: THREE.DoubleSide
     });
     const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
     root.add(body);
 
     const topAt = (t) => profile(t, shape, isOldCarp).top;
@@ -670,5 +676,9 @@ export function buildRealisticFish(speciesKey, weight = 5, opts = {}) {
         shadowSilhouette: null,
         shadowMat: null
     };
+
+    // Nếu người dùng đã thả file .glb cá thật vào public/models/fish/ & khai báo trong manifest.json -> tự động gắn model .glb thật!
+    modelAssetLoader.tryAttachFishGLB(root, sp.key, len);
+
     return root;
 }

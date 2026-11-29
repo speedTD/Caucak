@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Khai báo các file model 3D thật (.glb / .gltf) đặt trong thư mục public/models/. Bỏ trống file hoặc đặt file: null để dùng model PBR dựng sẵn.",
+  "fish": {
+    "CARP": { "file": null, "rotateY": 0, "scale": 1.0, "wetClearcoat": true },
+    "OLD_CARP": { "file": null, "rotateY": 0, "scale": 1.05, "wetClearcoat": true },
+    "BLACK_CARP": { "file": null, "rotateY": 0, "scale": 1.08, "wetClearcoat": true },
+    "GRASS_CARP": { "file": null, "rotateY": 0, "scale": 1.02, "wetClearcoat": true },
+    "TILAPIA": { "file": null, "rotateY": 0, "scale": 0.95, "wetClearcoat": true }
+  },
+  "characters": {
+    "ANGLER": { "file": null, "rotateY": 0, "scale": 1.0 }
+  },
+  "props": {
+    "BAMBOO": { "file": null, "rotateY": 0, "scale": 1.0 },
+    "WILLOW": { "file": null, "rotateY": 0, "scale": 1.0 },
+    "UMBRELLA": { "file": null, "rotateY": 0, "scale": 1.0 },
+    "TACKLE_SHOP": { "file": null, "rotateY": 0, "scale": 1.0 }
+  }
+}
