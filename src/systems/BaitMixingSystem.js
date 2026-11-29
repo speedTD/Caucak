@@ -553,6 +553,13 @@ export class BaitMixingSystem {
             this.currentMix.baitFirmness || 'MEDIUM'
         );
 
+        const targetSpeciesHint = mode === 'SNAIL'
+            ? ' 🎯 Cá ăn mồi Ốc: Trắm Đen, Cá Chép, Chép Củ (Rô Phi & Trắm Cỏ KHÔNG ăn).'
+            : (mode === 'CORN'
+                ? ' 🎯 Cá ăn mồi Ngô: Trắm Cỏ, Chép Củ, Cá Chép (Trắm Đen KHÔNG ăn).'
+                : ' 🎯 Cá ăn mồi Cám: Cá Chép, Rô Phi, ít Trắm Cỏ (Trắm Đen KHÔNG ăn).');
+        ratioExplain = `${ratioExplain}${targetSpeciesHint}`;
+
         return {
             valid: true,
             fishingMode: mode,

@@ -1252,6 +1252,15 @@ export class FishBubbleSystem {
         if (!this.activeHookTarget) return 'REJECT';
         if (this.activeHookTarget.isBareHook) return 'SPOOK_BARE_HOOK';
 
+        // 0.0. KHẨU VỊ TUYỆT ĐỐI THEO LOẠI MỒI (Ốc: Trắm Đen & Chép; Ngô: Trắm Cỏ & Chép; Cám: Chép & Rô Phi)
+        const strictAffinity = this.getFishAffinity(fish);
+        if (strictAffinity <= 0.01) {
+            if (fish.mind) {
+                fish.mind.lastThought = `🚫 [${fish.baseSpeciesName || fish.speciesName}] KHÔNG ăn loại mồi này, bỏ đi ngay!`;
+            }
+            return 'REJECT';
+        }
+
         // 0. KIỂM TRA ĐỘ NO BỤNG (1-2 NGÀY TIÊU HÓA): Cá đã ăn no mồi xả tuyệt đối không chịu cắn mồi câu!
         if ((fish.fullDaysLeft || 0) > 0 || (fish.mind && fish.mind.satiety >= 0.84)) {
             if (fish.mind) {

@@ -13,13 +13,19 @@ export const BAIT_KIND_LABELS = {
     SNAIL: 'Ốc ngâm hương liệu'
 };
 
+export const BAIT_TARGET_SPECIES_TEXT = {
+    SNAIL: '🐚 Mồi Ốc: Chuyên Trắm Đen, Cá Chép & Chép Củ (Rô Phi & Trắm Cỏ KHÔNG ăn ốc!)',
+    CORN: '🌽 Mồi Ngô: Chuyên Trắm Cỏ, Chép Củ & Cá Chép (Trắm Đen KHÔNG ăn ngô!)',
+    CAM: '🥣 Mồi Cám: Chuyên Cá Chép & Rô Phi, có thể dính Trắm Cỏ (Trắm Đen KHÔNG ăn cám!)'
+};
+
 export const SPECIES = {
     CARP: {
         key: 'CARP',
         name: 'Cá Chép',
         minW: 2.2, maxW: 7.2,
         isBig: true,
-        diet: { CAM: 1.0, CORN: 1.15, SNAIL: 1.2 },
+        diet: { CAM: 1.15, CORN: 1.22, SNAIL: 1.28 },    // Chép ăn đều Cám, Ngô và Ốc
         baseSlow: 1.0,        // hệ số chậm khi ăn (càng lớn ăn càng chậm)
         mouthiness: 0.30,     // xác suất móm (ngậm thử rồi nhả)
         spawnWeight: 30,
@@ -32,7 +38,7 @@ export const SPECIES = {
         name: 'Cá Chép Củ',
         minW: 7.5, maxW: 16.5,
         isBig: true,
-        diet: { CAM: 0.14, CORN: 1.55, SNAIL: 1.68 },  // Cá cũ hạn chế ăn cám, chỉ mê Ốc ngâm hương liệu & Ngô ủ!
+        diet: { CAM: 0.12, CORN: 1.58, SNAIL: 1.72 },    // Chép Củ cực mê Ốc & Ngô, rất kén Cám
         baseSlow: 1.65,
         mouthiness: 0.42,
         spawnWeight: 18,
@@ -45,7 +51,7 @@ export const SPECIES = {
         name: 'Cá Trắm Đen',
         minW: 5.5, maxW: 18.0,
         isBig: true,
-        diet: { CAM: 0.08, CORN: 0.22, SNAIL: 1.65 },   // trắm đen rất hiếm ăn cám, mê ốc
+        diet: { CAM: 0.0, CORN: 0.0, SNAIL: 1.85 },      // Trắm Đen CHỈ ăn Ốc! Tuyệt đối không ăn Cám/Ngô
         baseSlow: 1.5,
         mouthiness: 0.35,
         spawnWeight: 10,
@@ -58,7 +64,7 @@ export const SPECIES = {
         name: 'Cá Trắm Cỏ',
         minW: 3.5, maxW: 14.0,
         isBig: true,
-        diet: { CAM: 0.55, CORN: 1.55, SNAIL: 0.25 },   // ăn cám chậm, ăn ngô nhanh
+        diet: { CAM: 0.48, CORN: 1.72, SNAIL: 0.0 },     // Trắm Cỏ mê Ngô, ăn Cám chậm — TUYỆT ĐỐI KHÔNG ăn Ốc!
         baseSlow: 1.1,
         camSlow: 1.9,      // ăn cám thì chậm gấp ~2
         cornSlow: 0.6,     // ăn ngô thì rất nhanh
@@ -73,7 +79,7 @@ export const SPECIES = {
         name: 'Cá Rô Phi',
         minW: 0.8, maxW: 2.8,
         isBig: false,
-        diet: { CAM: 1.30, CORN: 0.85, SNAIL: 0.50 },
+        diet: { CAM: 1.45, CORN: 0.14, SNAIL: 0.0 },     // Rô Phi mê Cám, cực hiếm rỉa Ngô — TUYỆT ĐỐI KHÔNG ăn Ốc!
         baseSlow: 0.55,
         mouthiness: 0.55,   // rô phi hay rỉa mồi, nhấp liên tục
         spawnWeight: 28,
@@ -108,24 +114,28 @@ export function getBaitKinds(hookBait) {
     if (hookBait && Array.isArray(hookBait.baitKinds) && hookBait.baitKinds.length > 0) {
         return hookBait.baitKinds;
     }
+    if (hookBait && (hookBait.fishingMode === 'SNAIL' || hookBait.fishingMode === 'CORN' || hookBait.fishingMode === 'CAM')) {
+        return [hookBait.fishingMode];
+    }
     const kinds = [];
     const base = (hookBait && hookBait.baseName ? hookBait.baseName : '').toLowerCase();
     const full = (hookBait && hookBait.name ? hookBait.name : '').toLowerCase();
     if (base.includes('ốc') || full.includes('ốc')) kinds.push('SNAIL');
     if (full.includes('ngô') || base.includes('ngô')) kinds.push('CORN');
-    if (kinds.length === 0 || base.includes('cám') || base.includes('chép')) kinds.push('CAM');
+    if (kinds.length === 0) kinds.push('CAM');
     return kinds;
 }
 
-// Độ hợp khẩu vị của loài cá với mồi (0.05 -> 1.8)
+// Độ hợp khẩu vị của loài cá với mồi (0 = TUYỆT ĐỐI KHÔNG ĂN, >0 = có ăn)
 export function getDietAffinity(speciesKey, baitKinds) {
     const sp = SPECIES[speciesKey] || SPECIES.CARP;
     const kinds = (baitKinds && baitKinds.length) ? baitKinds : ['CAM'];
     let best = 0;
     kinds.forEach(k => {
-        best = Math.max(best, sp.diet[k] ?? 0.5);
+        best = Math.max(best, sp.diet[k] ?? 0);
     });
-    return best + 0.08 * (kinds.length - 1);
+    if (best <= 0) return 0;
+    return best + 0.06 * (kinds.length - 1);
 }
 
 // Hệ số chậm khi ăn: cá càng to / càng cũ ăn càng chậm; trắm cỏ ăn ngô nhanh, ăn cám chậm

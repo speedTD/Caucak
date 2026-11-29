@@ -4,7 +4,7 @@ import { createRodGripTexture, createCarbonWeaveTexture, createFloatBodyTexture 
 import { BaitMixingSystem } from './BaitMixingSystem.js';
 import { buildRealisticFish } from '../world/FishModelBuilder.js';
 import { createRealisticHumanCharacter } from '../world/HumanCharacterBuilder.js';
-import { SPECIES, inferSpeciesKey } from '../data/FishProfiles.js';
+import { SPECIES, inferSpeciesKey, getBaitKinds, getDietAffinity } from '../data/FishProfiles.js';
 import { getDefaultEquipmentLevels, computeEquipmentBonuses } from '../data/EquipmentUpgradeData.js';
 import { STARTER_RODS, getCalibrationById, getLineSpec, getDefaultRigState } from '../data/RigSetupData.js';
 
@@ -3508,9 +3508,12 @@ export class FishingGameplay {
     }
 
     initFishFight() {
-        const speciesList = this.currentLake ? this.currentLake.fishSpecies : [
+        const rawSpeciesList = this.currentLake ? this.currentLake.fishSpecies : [
             { name: 'Cá Chép Củ Gấu', weightRange: [6.0, 15.0], rarity: 'Hiếm', icon: '🐟' }
         ];
+        const curBaitKinds = getBaitKinds(this.activeHookBait);
+        const compatibleList = rawSpeciesList.filter(s => getDietAffinity(inferSpeciesKey(s.name), curBaitKinds) > 0.01);
+        const speciesList = compatibleList.length > 0 ? compatibleList : rawSpeciesList;
 
         const selectedSpecies = speciesList[Math.floor(Math.random() * speciesList.length)];
         const minW = selectedSpecies.weightRange[0];
