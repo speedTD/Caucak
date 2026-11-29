@@ -11,7 +11,72 @@ const DIST_DIR = path.join(__dirname, 'dist');
 const DATA_DIR = path.join(__dirname, 'data');
 const MARKET_FILE = path.join(DATA_DIR, 'world_market.json');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
+const WORLD_CLOCK_FILE = path.join(DATA_DIR, 'world_clock.json');
 const PORT = process.env.PORT || 8080;
+
+// ĐỒNG HỒ THẾ GIỚI CHUNG (1 MÚI GIỜ DUY NHẤT CHO TẤT CẢ NGƯỜI CHƠI):
+// - 1 ngày game = 15 giờ mở cửa (06:00 -> 21:00 = 900s thực tế) + 5 phút nghỉ đêm (21:00 -> 06:00 = 300s thực tế) = 1.200s (20 phút thực tế / ngày)
+const WORLD_OPEN_SEC = 900;
+const WORLD_NIGHT_SEC = 300;
+const WORLD_DAY_SEC = WORLD_OPEN_SEC + WORLD_NIGHT_SEC;
+
+function loadOrInitWorldClock() {
+    try {
+        if (fs.existsSync(WORLD_CLOCK_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(WORLD_CLOCK_FILE, 'utf8'));
+            if (parsed && typeof parsed.epochMs === 'number' && Number.isFinite(parsed.epochMs)) {
+                return parsed;
+            }
+        }
+    } catch (e) {}
+    // Khởi tạo lần đầu tiên ở Ngày 1 lúc 07:30 sáng (đã mở cửa 1.5 giờ = 90 giây thực tế)
+    const initData = { epochMs: Date.now() - 90 * 1000, createdAt: new Date().toISOString() };
+    try {
+        fs.writeFileSync(WORLD_CLOCK_FILE, JSON.stringify(initData, null, 2), 'utf8');
+    } catch (e) {}
+    return initData;
+}
+
+const worldClockState = loadOrInitWorldClock();
+
+function getDeterministicWeatherForDay(day) {
+    // Thời tiết chung ổn định theo từng block 1-3 ngày cho toàn bộ người chơi
+    const block = Math.floor((Math.max(1, day) - 1) / 2);
+    const h = ((block * 2654435761) >>> 0) % 100;
+    if (h < 56) return 'SUNNY';
+    if (h < 82) return 'CLOUDY';
+    return 'RAINY';
+}
+
+function getWorldClockSnapshot(nowMs = Date.now()) {
+    const elapsedSec = Math.max(0, (nowMs - worldClockState.epochMs) / 1000);
+    const day = Math.floor(elapsedSec / WORLD_DAY_SEC) + 1;
+    const secInDay = elapsedSec % WORLD_DAY_SEC;
+    let phase = 'OPEN';
+    let hour = 6.0;
+    let campRestSeconds = 0;
+
+    if (secInDay < WORLD_OPEN_SEC) {
+        phase = 'OPEN';
+        hour = 6.0 + (secInDay / 60.0);
+        campRestSeconds = 0;
+    } else {
+        phase = 'CLOSED';
+        const nightElapsed = secInDay - WORLD_OPEN_SEC;
+        campRestSeconds = Math.max(0, WORLD_NIGHT_SEC - nightElapsed);
+        hour = 21.0 + (nightElapsed / WORLD_NIGHT_SEC) * 9.0;
+    }
+
+    return {
+        serverNowMs: nowMs,
+        epochMs: worldClockState.epochMs,
+        day,
+        hour: Number(hour.toFixed(4)),
+        phase,
+        campRestSeconds: Number(campRestSeconds.toFixed(2)),
+        weather: getDeterministicWeatherForDay(day)
+    };
+}
 
 if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -188,8 +253,15 @@ const server = http.createServer(async (req, res) => {
             totalOnlinePlayers: clients.size,
             marketListingsCount: worldMarketListings.length,
             rooms: roomSummary,
+            worldClock: getWorldClockSnapshot(),
             timestamp: new Date().toISOString()
         }));
+        return;
+    }
+
+    if (urlPath === '/api/world-clock' && req.method === 'GET') {
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify(getWorldClockSnapshot()));
         return;
     }
 
@@ -352,7 +424,25 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server });
 
+// Phát đồng bộ Đồng Hồ Thế Giới Chung mỗi 20 giây để toàn bộ người chơi luôn chung 1 múi giờ chính xác
+setInterval(() => {
+    if (clients.size > 0) {
+        broadcastGlobal({
+            type: 'WORLD_CLOCK_SYNC',
+            payload: getWorldClockSnapshot()
+        });
+    }
+}, 20000);
+
 wss.on('connection', (ws) => {
+    // Gửi ngay Giờ & Ngày Chuẩn của Thế Giới vừa khi người chơi kết nối
+    if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+            type: 'WORLD_CLOCK_SYNC',
+            payload: getWorldClockSnapshot()
+        }));
+    }
+
     ws.on('message', (data) => {
         try {
             const packet = JSON.parse(data.toString());

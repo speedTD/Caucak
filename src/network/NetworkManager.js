@@ -246,6 +246,9 @@ export class NetworkManager {
                     text: payload.message
                 });
             }
+        } else if (type === 'WORLD_CLOCK_SYNC') {
+            this.latestWorldClock = payload;
+            window.dispatchEvent(new CustomEvent('world_clock_sync', { detail: payload }));
         } else if (type === 'SYSTEM') {
             this.emitUIEvent(packet);
         }

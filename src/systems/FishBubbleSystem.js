@@ -245,10 +245,10 @@ export class FishBubbleSystem {
         this.initialBiomassKg = Math.max(120, this.getTotalBiomassKg());
     }
 
-    // Cấu hình sinh thái theo hồ (Hồ Khai Trương: 30% cá ăn cực nhiệt ngày 1 -> giảm dần ngày 2 -> bình thường từ ngày 3)
-    configureForLake(lakeData = null) {
+    // Cấu hình sinh thái theo hồ (Hồ Khai Trương: CHỈ Ngày 1 mới có 30% cá ăn cực nhiệt -> Ngày 2 giảm dần -> Ngày 3+ bình thường như mọi hồ!)
+    configureForLake(lakeData = null, worldDay = 1) {
         this.isOpeningLake = Boolean(lakeData && lakeData.isOpening);
-        this.openingDay = 1;
+        this.openingDay = Math.max(1, Number(worldDay) || 1);
         this.caughtSinceRestockKg = 0;
         this.restockCount = 0;
         this.initialBiomassKg = Math.max(120, this.getTotalBiomassKg());
@@ -259,23 +259,59 @@ export class FishBubbleSystem {
         });
 
         if (this.isOpeningLake && this.fishSchools.length > 0) {
-            // Chọn đúng 30% tổng đàn cá ở hồ khai trương vào trạng thái ăn cực kỳ nhiệt tình!
-            const targetCount = Math.max(1, Math.round(this.fishSchools.length * 0.30));
-            const shuffled = [...this.fishSchools].sort(() => Math.random() - 0.5);
-            for (let i = 0; i < targetCount; i++) {
-                const f = shuffled[i];
-                f.isOpeningFrenzy = true;
-                f.isFresh = true;
-                f.daysInLake = 0;
-                f.hunger = 0.92 + Math.random() * 0.08;
-                f.caution = 0.14 + Math.random() * 0.14;
-                if (f.mind) {
-                    f.mind.satiety = 0.05;
-                    f.mind.suspicion = 0.12;
-                    f.mind.lastThought = '🎉 Cá Khai Trương (Top 30%) cực kỳ phàm ăn, sẵn sàng đè phao liên tục!';
+            if (this.openingDay === 1) {
+                // Đúng Ngày 1 Khai Trương: 30% đàn cá ăn cực kỳ nhiệt tình!
+                const targetCount = Math.max(1, Math.round(this.fishSchools.length * 0.30));
+                const shuffled = [...this.fishSchools].sort(() => Math.random() - 0.5);
+                for (let i = 0; i < targetCount; i++) {
+                    const f = shuffled[i];
+                    f.isOpeningFrenzy = true;
+                    f.isFresh = true;
+                    f.daysInLake = 0;
+                    f.hunger = 0.92 + Math.random() * 0.08;
+                    f.caution = 0.14 + Math.random() * 0.14;
+                    if (f.mind) {
+                        f.mind.satiety = 0.05;
+                        f.mind.suspicion = 0.12;
+                        f.mind.lastThought = '🎉 Cá Khai Trương (Top 30%) cực kỳ phàm ăn, sẵn sàng đè phao liên tục!';
+                    }
                 }
+                this.lastMindLog = `🎉 HỒ KHAI TRƯƠNG (Ngày 1): 30% đàn cá (${targetCount} con) đang ăn cực kỳ nhiệt tình! Nếu câu vượt 30% sản lượng, hồ sẽ bồi cá mới ngay!`;
+            } else if (this.openingDay === 2) {
+                // Ngày 2 (Hôm sau khai trương): Độ nhiệt giảm một nửa (còn ~15%)
+                const targetCount = Math.max(1, Math.round(this.fishSchools.length * 0.15));
+                const shuffled = [...this.fishSchools].sort(() => Math.random() - 0.5);
+                for (let i = 0; i < targetCount; i++) {
+                    const f = shuffled[i];
+                    f.isOpeningFrenzy = true;
+                    f.hunger = 0.80 + Math.random() * 0.12;
+                    f.caution = 0.30 + Math.random() * 0.15;
+                }
+                this.lastMindLog = `📅 HÔM SAU KHAI TRƯƠNG (Ngày 2): Độ nhiệt đàn cá đã giảm dần so với ngày đầu khai trương.`;
+            } else {
+                // Từ Ngày 3 trở đi: Đã qua đợt khai trương — ăn hoàn toàn như hồ dịch vụ bình thường!
+                this.lastMindLog = `📅 NGÀY ${this.openingDay}: Hồ đã qua giai đoạn khai trương, đàn cá ăn theo nhịp hồ dịch vụ bình thường như mọi khi!`;
             }
-            this.lastMindLog = `🎉 HỒ KHAI TRƯƠNG (Ngày 1): 30% đàn cá (${targetCount} con) đang ăn cực kỳ nhiệt tình! Nếu câu vượt 30% sản lượng, hồ sẽ bồi cá mới ngay!`;
+        }
+    }
+
+    // Đồng bộ số ngày thật từ Đồng Hồ Thế Giới Chung (nếu server vừa gửi về sau khi load hồ)
+    syncWorldDay(worldDay = 1) {
+        const d = Math.max(1, Number(worldDay) || 1);
+        if (this.openingDay === d) return;
+        this.openingDay = d;
+        if (this.isOpeningLake) {
+            if (d >= 3) {
+                this.fishSchools.forEach(f => { f.isOpeningFrenzy = false; });
+            } else if (d === 2) {
+                let toggle = false;
+                this.fishSchools.forEach(f => {
+                    if (f.isOpeningFrenzy) {
+                        toggle = !toggle;
+                        if (toggle) f.isOpeningFrenzy = false;
+                    }
+                });
+            }
         }
     }
 

@@ -5,7 +5,11 @@ import { soundManager } from '../audio/SoundManager.js';
 
 export const OPEN_HOUR = 6.0;
 export const CLOSE_HOUR = 21.0;           // 15 tiếng sau giờ mở cửa
-export const HOUR_REAL_SECONDS = 60;      // 1 giờ trong hồ = 60 giây thật (ở tốc độ 1x)
+export const HOUR_REAL_SECONDS = 60;      // 1 giờ trong hồ = 60 giây thật (đồng bộ chung toàn thế giới)
+export const WORLD_OPEN_SEC = (CLOSE_HOUR - OPEN_HOUR) * HOUR_REAL_SECONDS; // 900s = 15 phút thật
+export const WORLD_NIGHT_SEC = 300;       // 300s = 5 phút nghỉ đêm tại Lán Trại
+export const WORLD_DAY_SEC = WORLD_OPEN_SEC + WORLD_NIGHT_SEC; // 1200s = 20 phút thật / 1 ngày hồ
+const FALLBACK_WORLD_EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
 
 export const LAKE_PHASES = {
     GATE_WAIT: 'GATE_WAIT',   // Mọi người đứng chờ ngoài cổng
@@ -64,6 +68,115 @@ export class LakeOperations {
         this.deadFishEventDay = 0;
         this.deadFishTriggerHour = 8.4 + Math.random() * 7.0;
         this.nightFloatAnnouncedDay = 0;
+
+        // ĐỒNG HỒ THẾ GIỚI CHUNG (1 MÚI GIỜ DUY NHẤT CHO TẤT CẢ NGƯỜI CHƠI):
+        this.worldEpochMs = FALLBACK_WORLD_EPOCH_MS;
+        this.serverClockOffsetMs = 0;
+        this.worldClockSynced = false;
+        try {
+            const cachedEpoch = Number(localStorage.getItem('vn_carp_world_epoch_ms'));
+            if (cachedEpoch && Number.isFinite(cachedEpoch)) {
+                this.worldEpochMs = cachedEpoch;
+            }
+        } catch {}
+
+        // Áp ngay giờ thế giới hiện tại (không bao giờ reset về Ngày 1 - 07:30!)
+        this.applyWorldClockNow(true);
+
+        // Lắng nghe gói đồng bộ giờ thế giới realtime từ WebSocket Server
+        window.addEventListener('world_clock_sync', (e) => {
+            if (e && e.detail) this.handleServerWorldClock(e.detail);
+        });
+
+        // Chủ động fetch ngay /api/world-clock lúc vừa vào game
+        this.fetchServerWorldClock();
+    }
+
+    getDeterministicWeatherForDay(day) {
+        const block = Math.floor((Math.max(1, day) - 1) / 2);
+        const h = ((block * 2654435761) >>> 0) % 100;
+        if (h < 56) return 'SUNNY';
+        if (h < 82) return 'CLOUDY';
+        return 'RAINY';
+    }
+
+    computeWorldClockNow() {
+        const nowMs = Date.now() + (this.serverClockOffsetMs || 0);
+        const elapsedSec = Math.max(0, (nowMs - this.worldEpochMs) / 1000);
+        const day = Math.floor(elapsedSec / WORLD_DAY_SEC) + 1;
+        const secInDay = elapsedSec % WORLD_DAY_SEC;
+
+        if (secInDay < WORLD_OPEN_SEC) {
+            return {
+                day,
+                hour: OPEN_HOUR + (secInDay / HOUR_REAL_SECONDS),
+                phase: LAKE_PHASES.OPEN,
+                campRestSeconds: 0,
+                weather: this.getDeterministicWeatherForDay(day)
+            };
+        }
+        const nightElapsed = secInDay - WORLD_OPEN_SEC;
+        return {
+            day,
+            hour: CLOSE_HOUR + (nightElapsed / WORLD_NIGHT_SEC) * 9.0,
+            phase: LAKE_PHASES.CLOSED,
+            campRestSeconds: Math.max(0, WORLD_NIGHT_SEC - nightElapsed),
+            weather: this.getDeterministicWeatherForDay(day)
+        };
+    }
+
+    handleServerWorldClock(data) {
+        if (!data || typeof data.epochMs !== 'number') return;
+        this.worldEpochMs = data.epochMs;
+        if (typeof data.serverNowMs === 'number') {
+            this.serverClockOffsetMs = data.serverNowMs - Date.now();
+        }
+        this.worldClockSynced = true;
+        try {
+            localStorage.setItem('vn_carp_world_epoch_ms', String(this.worldEpochMs));
+        } catch {}
+        this.applyWorldClockNow(false);
+    }
+
+    async fetchServerWorldClock() {
+        try {
+            const loc = window.location;
+            const isViteDev = loc.port === '3000' || loc.port === '5173';
+            const apiUrl = isViteDev
+                ? `${loc.protocol}//${loc.hostname}:8080/api/world-clock`
+                : `${loc.origin}/api/world-clock`;
+            const res = await fetch(apiUrl, { cache: 'no-cache' });
+            if (res.ok) {
+                const data = await res.json();
+                this.handleServerWorldClock(data);
+            }
+        } catch {}
+    }
+
+    applyWorldClockNow(silent = false) {
+        const prevDay = this.day;
+        const c = this.computeWorldClockNow();
+        this.day = c.day;
+        this.hour = c.hour;
+        this.campRestSeconds = c.campRestSeconds;
+        this.currentWeather = c.weather;
+        this.phase = c.phase;
+
+        if (this.environment) {
+            this.environment.currentHour = this.hour;
+            if (typeof this.environment.setWeather === 'function') {
+                this.environment.setWeather(this.currentWeather, true);
+            }
+        }
+        if (this.bubbleSystem) {
+            this.bubbleSystem.currentHour = this.hour;
+            if (typeof this.bubbleSystem.syncWorldDay === 'function') {
+                this.bubbleSystem.syncWorldDay(this.day);
+            }
+            if (!silent && prevDay !== this.day && typeof this.bubbleSystem.syncEcologyWithWeather === 'function') {
+                this.bubbleSystem.syncEcologyWithWeather(this.currentWeather);
+            }
+        }
     }
 
     // Chuyển đổi thời tiết tự nhiên khi bước sang ngày mới (không có quy luật cố định, ổn định nhiều ngày như ngoài đời)
@@ -158,38 +271,53 @@ export class LakeOperations {
     }
 
     skipCampRestNow() {
-        if (this.phase === LAKE_PHASES.CLOSED) {
-            this.campRestSeconds = 0.05;
-        }
+        this.pushEvent('⏱️ Giờ hồ là Đồng Hồ Thế Giới Chung cho toàn bộ anh em — cùng nghỉ tại Lán Trại chờ đúng 06:00 sáng mở cổng nhé!', 'INFO');
     }
 
-    // ===== VÀO HỒ HOẠT ĐỘNG NGAY (Không bắt đứng chờ mở cổng lúc mới vào game!) =====
+    // ===== VÀO HỒ THEO ĐÚNG GIỜ CHUẨN THẾ GIỚI (1 MÚI GIỜ CHUNG — VÀO MUỘN CÂU MUỘN, KHÔNG RESET GIỜ/NGÀY!) =====
     startMorning(isFirst = false) {
-        this.phase = LAKE_PHASES.OPEN;
-        this.hour = isFirst ? 7.5 : OPEN_HOUR; // Mới vào game là 07:30 sáng hồ đang hoạt động sầm uất!
-        this.campRestSeconds = 0;
-        this.closeAnnounced = false;
+        this.applyWorldClockNow(true);
+        this.closeAnnounced = this.hour >= CLOSE_HOUR - 0.5;
         this.ticket = { active: false, hoursLeft: 0, packageHours: 0, price: 0 };
         this.ticketOfferPending = false;
         this.staffOnTheWay = false;
+        this.gameplay.standUp();
+        this.player.setSeated(false);
+
+        const gateOverlay = document.getElementById('gate-rush-overlay');
+        if (gateOverlay) gateOverlay.style.display = 'none';
+
+        const lakeName = this.lake ? this.lake.name : 'Hồ Câu';
+        const ownerName = this.owner ? this.owner.name : 'Bác Chủ Hồ';
+
+        // Nếu người chơi vào đúng lúc hồ đang nghỉ đêm (21:00 -> 06:00): đưa ra Lán Trại chờ mở cổng cùng mọi người!
+        if (this.phase === LAKE_PHASES.CLOSED) {
+            this.environment.setGateOpen(false);
+            this.network.remoteGroup.visible = false;
+            if (this.environment && this.environment.campPosition) {
+                this.player.position.copy(this.environment.campPosition);
+                this.player.yaw = 0;
+                this.player.pitch = -0.05;
+            }
+            if (this.ui && typeof this.ui.onLakeClosed === 'function') {
+                this.ui.onLakeClosed(this.day);
+            }
+            this.pushEvent(`🌙 Ngày ${this.day} • ${this.timeText}: Hồ đang đóng cửa nghỉ đêm (còn ${this.formatCampCountdown()} nữa mở cổng 06:00 sáng)! Mời anh em nghỉ tại Lán Trại Tập Trung!`, 'SYSTEM');
+            return;
+        }
+
         this.environment.setGateOpen(true);
         this.environment.staffTargetPos = null;
         this.network.remoteGroup.visible = true;
         this.network.triggerMorningSpotRush();
-        this.gameplay.standUp();
-        this.player.setSeated(false);
         this.player.standAtGateWaiting();
-        // Đảm bảo tắt sạch bảng chờ cổng, cho người chơi vào hồ ngay
-        const gateOverlay = document.getElementById('gate-rush-overlay');
-        if (gateOverlay) gateOverlay.style.display = 'none';
         if (this.ui && typeof this.ui.onCampEnded === 'function') {
             this.ui.onCampEnded();
         }
 
-        const lakeName = this.lake ? this.lake.name : 'Hồ Câu';
-        const ownerName = this.owner ? this.owner.name : 'Bác Chủ Hồ';
         const greeting = this.owner ? this.owner.gateGreeting : 'Hồ đã mở cửa đón anh em, vào chọn bến đẹp nhé!';
-        this.pushEvent(`🎣 Ngày ${this.day} • ${this.timeText}: Chào mừng đến ${lakeName}! Hồ đang hoạt động — hãy chọn bến hoặc bấm Chạy Chỗ để vào câu ngay!`, 'SYSTEM');
+        const lateNote = this.hour >= 10.0 ? ' (Giờ chuẩn chung của hồ — vào muộn câu muộn tới 21:00 đóng cửa!)' : '';
+        this.pushEvent(`🎣 Ngày ${this.day} • ${this.timeText}: Chào mừng đến ${lakeName}!${lateNote}`, 'SYSTEM');
         this.network.emitUIEvent({
             type: 'CHAT',
             sender: ownerName,
@@ -536,19 +664,68 @@ export class LakeOperations {
         fn();
     }
 
-    // ===== VÒNG LẶP CHÍNH =====
+    // ===== VÒNG LẶP CHÍNH (KHÓA CHẶT THEO 1 ĐỒNG HỒ THẾ GIỚI CHUNG DUY NHẤT) =====
     update(delta) {
-        const dh = (delta / HOUR_REAL_SECONDS) * this.speed;
+        const prevHour = this.hour;
+        const prevDay = this.day;
+        const prevPhase = this.phase;
+        const clock = this.computeWorldClockNow();
+
+        // Tính đúng số giờ vừa trôi qua cho vé câu (không cho tua lệch múi giờ chung)
+        const dh = Math.max(0, Math.min(0.25, delta / HOUR_REAL_SECONDS));
+
+        this.hour = clock.hour;
+        this.campRestSeconds = clock.campRestSeconds;
         if (this.environment) {
             this.environment.currentHour = this.hour;
         }
 
-        if (this.phase === LAKE_PHASES.GATE_WAIT) {
-            this.hour += dh;
-            if (this.hour >= OPEN_HOUR) this.openGate();
-        } else if (this.phase === LAKE_PHASES.OPEN) {
-            this.hour += dh;
+        // Chuyển sang Ngày mới theo đúng Đồng Hồ Thế Giới Chung (06:00 sáng)
+        if (clock.day > prevDay) {
+            this.day = clock.day;
+            this.deadFishTriggerHour = 8.4 + Math.random() * 7.5;
+            this.currentWeather = clock.weather;
+            if (this.environment && typeof this.environment.setWeather === 'function') {
+                this.environment.setWeather(this.currentWeather, true);
+            }
+            let hungryAgain = 0;
+            if (this.bubbleSystem && typeof this.bubbleSystem.onNewLakeDay === 'function') {
+                hungryAgain = this.bubbleSystem.onNewLakeDay();
+            }
+            if (this.bubbleSystem && typeof this.bubbleSystem.syncWorldDay === 'function') {
+                this.bubbleSystem.syncWorldDay(this.day);
+            }
+            if (this.bubbleSystem && typeof this.bubbleSystem.syncEcologyWithWeather === 'function') {
+                this.bubbleSystem.syncEcologyWithWeather(this.currentWeather);
+            }
+            const weatherSummary = this.currentWeather === 'RAINY'
+                ? '🌧️ Trời Mưa (Nước đục phù sa, giàu oxy)'
+                : (this.currentWeather === 'CLOUDY'
+                    ? '⛅ Trời Nhiều Mây Mát Mẻ'
+                    : '☀️ Trời Nắng Đẹp');
+            this.startMorning(false);
+            const digestNote = hungryAgain > 0 ? ` (${hungryAgain} con cá đã tiêu hóa xong, bụng đói đi ăn trở lại!)` : '';
+            this.pushEvent(`🌅 06:00 SÁNG (NGÀY ${this.day}): ${weatherSummary} • Hết 5 phút nghỉ đêm, mở cổng đón anh em!${digestNote}`, 'SYSTEM');
+            return;
+        }
 
+        // Chuyển từ Mở Cửa -> Đóng Cửa Nghỉ Đêm đúng 21:00
+        if (prevPhase === LAKE_PHASES.OPEN && clock.phase === LAKE_PHASES.CLOSED) {
+            if (this.gameplay.state !== 'FIGHTING') {
+                this.closeLake();
+            }
+            return;
+        }
+
+        // Nếu đang ở trạng thái Đóng Cửa mà đồng hồ thế giới đã sang Mở Cửa
+        if (prevPhase === LAKE_PHASES.CLOSED && clock.phase === LAKE_PHASES.OPEN) {
+            this.startMorning(false);
+            return;
+        }
+
+        this.phase = clock.phase;
+
+        if (this.phase === LAKE_PHASES.OPEN) {
             // Giờ vé đếm ngược thực
             if (this.ticket.active) {
                 this.ticket.hoursLeft = Math.max(0, this.ticket.hoursLeft - dh);
@@ -631,33 +808,11 @@ export class LakeOperations {
                 this.pushEvent('⏰ Còn 30 phút nữa hồ đóng cửa! Anh em thu cần, dọn thùng nhé!', 'SYSTEM');
             }
 
-            // Hết 15 tiếng: Hồ đóng cửa
-            if (this.hour >= CLOSE_HOUR && this.gameplay.state !== 'FIGHTING') {
-                this.closeLake();
-            }
-
             // Sự kiện hệ thống ngẫu nhiên
             this.eventTimer -= delta;
             if (this.eventTimer <= 0) {
                 this.eventTimer = 10 + Math.random() * 14;
                 this.emitRandomScenario();
-            }
-        } else if (this.phase === LAKE_PHASES.CLOSED) {
-            // Nghỉ đêm 5 phút (300 giây thực tế) tại Lán Trại Tập Trung: ánh sáng chuyển mượt 21:00 -> 06:00 sáng
-            this.campRestSeconds = Math.max(0, this.campRestSeconds - delta);
-            const progress = 1.0 - (this.campRestSeconds / 300.0);
-            this.hour = CLOSE_HOUR + progress * 9.0; // 21:00 -> 30:00 (06:00 sáng hôm sau)
-            if (this.campRestSeconds <= 0) {
-                this.day += 1;
-                this.deadFishTriggerHour = 8.4 + Math.random() * 7.5; // Random giờ mới cho ngày tiếp theo
-                let hungryAgain = 0;
-                if (this.bubbleSystem && typeof this.bubbleSystem.onNewLakeDay === 'function') {
-                    hungryAgain = this.bubbleSystem.onNewLakeDay();
-                }
-                const weatherSummary = this.advanceDailyWeather();
-                this.startMorning(false);
-                const digestNote = hungryAgain > 0 ? ` (${hungryAgain} con cá ăn no hôm trước đã tiêu hóa xong, bụng đói đi kiếm ăn trở lại!)` : '';
-                this.pushEvent(`🌅 06:00 SÁNG (NGÀY ${this.day}): ${weatherSummary} • Hết 5 phút nghỉ đêm, hệ thống đã đưa anh em về Cổng Hồ!${digestNote}`, 'SYSTEM');
             }
         }
     }

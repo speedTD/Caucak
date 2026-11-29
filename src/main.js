@@ -149,17 +149,18 @@ class GameApp {
         this.currentLake = lake;
         this.environment.loadLake(lake);
         this.gameplay.currentLake = lake;
+        if (this.ui && this.ui.lakeOps) {
+            this.ui.lakeOps.setLake(lake);
+        }
+        const currentWorldDay = (this.ui && this.ui.lakeOps) ? this.ui.lakeOps.day : 1;
         if (this.bubbleSystem && typeof this.bubbleSystem.configureForLake === 'function') {
-            this.bubbleSystem.configureForLake(lake);
+            this.bubbleSystem.configureForLake(lake, currentWorldDay);
         }
         this.network.initSimulatedOnlineAnglers();
         if (this.network && typeof this.network.joinLakeRoom === 'function') {
             this.network.joinLakeRoom(lake.id, lake.name);
         }
         this.ui.setLakeName(lake.name);
-        if (this.ui.lakeOps) {
-            this.ui.lakeOps.setLake(lake);
-        }
         this.ui.startMorningAtGate(true);
     }
 
