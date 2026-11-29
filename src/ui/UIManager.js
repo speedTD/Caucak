@@ -4324,11 +4324,17 @@ export class UIManager {
         }
 
         // 1.5. Cơ chế Giữ Ổ thực tế: Câu 1 con không xả bồi -> Cá cảnh giác; Câu 2 con không xả -> Tàn ổ, cá rất khó ăn!
-        if (this.bubbleSystem && typeof this.bubbleSystem.onFishCaughtAtSpot === 'function') {
+        // Đồng thời ghi nhận sản lượng bị câu lên -> Nếu vượt mốc 30% sản lượng hồ thì TỰ ĐỘNG BỒI CÁ MỚI NGAY LẬP TỨC!
+        if (this.bubbleSystem) {
             const fp = (this.gameplay && this.gameplay.floatPos) ? this.gameplay.floatPos : null;
             const hx = fp ? fp.x : (this.player ? this.player.position.x : 0);
             const hz = fp ? fp.z : (this.player ? this.player.position.z : 12);
-            this.bubbleSystem.onFishCaughtAtSpot(hx, hz, fish);
+            if (typeof this.bubbleSystem.onFishCaughtAtSpot === 'function') {
+                this.bubbleSystem.onFishCaughtAtSpot(hx, hz, fish);
+            }
+            if (typeof this.bubbleSystem.recordLakeCatch === 'function') {
+                this.bubbleSystem.recordLakeCatch(fish.weight, hx, hz);
+            }
         }
 
         // 1.6. Cộng cân vào Giải Đấu 5 phút nếu đang tham gia

@@ -202,17 +202,16 @@ export class FishBubbleSystem {
         this.scene.add(this.aiFishGroup);
 
         // HÌNH HỌC & VẬT LIỆU TĂM CÁ ĐỜI THỰC:
-        // Hạt tăm cá thật rất nhỏ (đường kính li ti từ 4mm đến 18mm, không bao giờ to như quả bóng 16cm!)
-        // Base radius 0.012m (1.2cm), kết hợp scale biến thiên chuẩn theo từng loài cá
-        this.bubbleGeo = new THREE.SphereGeometry(0.012, 12, 12);
+        // Hạt tăm cá thật nhỏ li ti, trong trẻo (không bị phóng thành cục trắng đục trong Kính Ngắm Phao)
+        this.bubbleGeo = new THREE.SphereGeometry(0.0075, 10, 10);
         this.bubbleMat = new THREE.MeshStandardMaterial({
-            color: 0xf0fdf4,
-            emissive: 0xdbeafe,
-            emissiveIntensity: 0.65, // Phản quang óng ánh lấp lánh dưới ánh nắng để ngồi xa 4-6m vẫn nhìn rõ mồn một
+            color: 0xe0f2fe,
+            emissive: 0xbae6fd,
+            emissiveIntensity: 0.42,
             transparent: true,
-            opacity: 0.88,
-            roughness: 0.08,
-            metalness: 0.3
+            opacity: 0.56,
+            roughness: 0.06,
+            metalness: 0.18
         });
 
         // Gợn sóng tăm cá li ti (Micro Ripples) — Khi tăm ngoi lên mặt nước chỉ gợn lăn tăn 5cm - 15cm siêu nhỏ
@@ -235,7 +234,97 @@ export class FishBubbleSystem {
             side: THREE.DoubleSide
         });
 
+        // Trạng thái Hồ Khai Trương & Tự Động Bồi Cá khi câu vượt 30% sản lượng hồ
+        this.isOpeningLake = false;
+        this.openingDay = 1;
+        this.initialBiomassKg = 1750;
+        this.caughtSinceRestockKg = 0;
+        this.restockCount = 0;
+
         this.initFishSchools();
+        this.initialBiomassKg = Math.max(120, this.getTotalBiomassKg());
+    }
+
+    // Cấu hình sinh thái theo hồ (Hồ Khai Trương: 30% cá ăn cực nhiệt ngày 1 -> giảm dần ngày 2 -> bình thường từ ngày 3)
+    configureForLake(lakeData = null) {
+        this.isOpeningLake = Boolean(lakeData && lakeData.isOpening);
+        this.openingDay = 1;
+        this.caughtSinceRestockKg = 0;
+        this.restockCount = 0;
+        this.initialBiomassKg = Math.max(120, this.getTotalBiomassKg());
+
+        // Reset cờ khai trương cũ
+        this.fishSchools.forEach(f => {
+            f.isOpeningFrenzy = false;
+        });
+
+        if (this.isOpeningLake && this.fishSchools.length > 0) {
+            // Chọn đúng 30% tổng đàn cá ở hồ khai trương vào trạng thái ăn cực kỳ nhiệt tình!
+            const targetCount = Math.max(1, Math.round(this.fishSchools.length * 0.30));
+            const shuffled = [...this.fishSchools].sort(() => Math.random() - 0.5);
+            for (let i = 0; i < targetCount; i++) {
+                const f = shuffled[i];
+                f.isOpeningFrenzy = true;
+                f.isFresh = true;
+                f.daysInLake = 0;
+                f.hunger = 0.92 + Math.random() * 0.08;
+                f.caution = 0.14 + Math.random() * 0.14;
+                if (f.mind) {
+                    f.mind.satiety = 0.05;
+                    f.mind.suspicion = 0.12;
+                    f.mind.lastThought = '🎉 Cá Khai Trương (Top 30%) cực kỳ phàm ăn, sẵn sàng đè phao liên tục!';
+                }
+            }
+            this.lastMindLog = `🎉 HỒ KHAI TRƯƠNG (Ngày 1): 30% đàn cá (${targetCount} con) đang ăn cực kỳ nhiệt tình! Nếu câu vượt 30% sản lượng, hồ sẽ bồi cá mới ngay!`;
+        }
+    }
+
+    // Hệ số độ nhiệt ăn mồi của Hồ Khai Trương (Ngày 1: cực nhiệt -> Ngày 2: giảm dần -> Ngày 3+: bình thường)
+    getOpeningFrenzyMultiplier(fish = null) {
+        if (!this.isOpeningLake) return 1.0;
+        if (this.openingDay <= 1) {
+            return (fish && fish.isOpeningFrenzy) ? 2.15 : 1.18;
+        }
+        if (this.openingDay === 2) {
+            return (fish && fish.isOpeningFrenzy) ? 1.35 : 1.04;
+        }
+        return 1.0;
+    }
+
+    // Ghi nhận lượng cá bị câu lên — Nếu vượt mức 30% tổng sản lượng hồ thì TỰ ĐỘNG BỒI CÁ MỚI NGAY LẬP TỨC!
+    recordLakeCatch(weightKg = 0, nearX = 0, nearZ = -14) {
+        const w = Math.max(0.5, Number(weightKg) || 0);
+        this.caughtSinceRestockKg = Number((this.caughtSinceRestockKg + w).toFixed(2));
+        const baseBiomass = Math.max(120, this.initialBiomassKg || this.getTotalBiomassKg() || 1500);
+        const caughtRatio = this.caughtSinceRestockKg / baseBiomass;
+
+        if (caughtRatio >= 0.30) {
+            const needKg = Math.max(120, this.caughtSinceRestockKg);
+            const batchCount = Math.max(16, Math.min(36, Math.round(needKg / 7.5)));
+            const addedCount = this.spawnStockingBatch(0, -14, batchCount);
+
+            // Nếu đang ở Hồ Khai Trương (Ngày 1-2), cấp nhiệt khai trương cho 30% đàn bồi mới
+            if (this.isOpeningLake && this.openingDay <= 2) {
+                const frenzyNum = Math.max(1, Math.round(addedCount * 0.30));
+                const freshList = this.fishSchools.slice(-addedCount);
+                for (let i = 0; i < Math.min(frenzyNum, freshList.length); i++) {
+                    freshList[i].isOpeningFrenzy = true;
+                    freshList[i].hunger = 0.96;
+                    freshList[i].caution = 0.16;
+                }
+            }
+
+            const prevCaught = this.caughtSinceRestockKg.toFixed(1);
+            this.caughtSinceRestockKg = 0;
+            this.restockCount += 1;
+            this.initialBiomassKg = Math.max(120, this.getTotalBiomassKg());
+
+            const msg = `🚛 BỒI CÁ MỚI NGAY LẬP TỨC! Sản lượng câu lên (${prevCaught}kg) đã vượt mốc 30% hồ — Chủ hồ vừa đổ thêm ${addedCount} con cá mới phàm ăn + 2 Cá Khuyên Vàng!`;
+            this.lastMindLog = msg;
+            window.dispatchEvent(new CustomEvent('real_life_scenario', { detail: { message: msg } }));
+            return { restocked: true, addedCount };
+        }
+        return { restocked: false, caughtRatio };
     }
 
     // Dựng mô hình Cá AI 3D chân thực theo từng loài (Chép / Chép củ / Trắm đen / Trắm cỏ / Rô phi)
@@ -447,7 +536,10 @@ export class FishBubbleSystem {
         // 3. Chiến thuật lối đánh (Cân Đài / Bán Đấu / Hố Đấu giấu thẻo) theo giai đoạn ca câu
         const tactic = this.getMethodTacticBonus(calId, fish, styleId);
 
-        return THREE.MathUtils.clamp(0.46 * mixQuality * waterMult * feedFactor * tactic.mult, 0.10, 0.90);
+        // 4. Hệ số nhiệt Hồ Khai Trương (Ngày 1: 30% cá ăn cực nhiệt -> Ngày 2: giảm dần -> Ngày 3+: bình thường)
+        const openingMul = this.getOpeningFrenzyMultiplier(fish);
+
+        return THREE.MathUtils.clamp(0.46 * mixQuality * waterMult * feedFactor * tactic.mult * (openingMul > 1 ? Math.min(1.65, openingMul) : 1.0), 0.10, 0.94);
     }
 
     // Định nghĩa chuẩn Cá Cũ: Bất kỳ con cá nào đã được bồi / sống trong hồ từ 5 ngày trở đi (daysInLake >= 5)!
@@ -1326,12 +1418,13 @@ export class FishBubbleSystem {
         const hiddenLeaderRelief = tacticBonus.hideLeaderFactor * 0.22;
         const collapsedMul = this.spotCollapsed ? 0.16 : (this.catchesWithoutRebait === 1 ? 0.52 : 1.0);
         const suspicionPenalty = Math.max(0.05, Math.min(0.98, (fish.mind ? fish.mind.suspicion : 0.4) * 0.52 + this.spotAlertLevel * 0.42 + fish.caution * 0.32 + effectiveLinePenalty - hiddenLeaderRelief));
+        const openingMul = this.getOpeningFrenzyMultiplier(fish);
         const desireScore = (fish.hunger * 0.78 + (1.0 - suspicionPenalty) * 0.62)
             * waterMult * habitMult * affinity * stateFactor * rigFactor * groundFactor * dayFactor
             * (feedWin.eatMul || 1.0) * snailCornRigBonus * collapsedMul * tacticBonus.mult * hoDauDetailMul
-            * (fish.isFresh ? 1.25 : 1.0);
+            * (fish.isFresh ? 1.25 : 1.0) * openingMul;
 
-        const pCommit = THREE.MathUtils.clamp(desireScore * 0.58, 0.03, 0.92);
+        const pCommit = THREE.MathUtils.clamp(desireScore * 0.58, 0.03, 0.95);
         if (Math.random() < pCommit) {
             if (isSavedFromMom) {
                 soundManager.playBellSound && soundManager.playBellSound();
@@ -2109,6 +2202,40 @@ export class FishBubbleSystem {
         });
         if (becameOldCount > 0) {
             this.lastMindLog = `🧓 ${becameOldCount} con cá bồi đủ 5 ngày đã thành CÁ CŨ — bắt đầu dạt về cuối hồ, cày nhiều tăm và kén cám!`;
+        }
+
+        // Diễn tiến Hồ Khai Trương qua từng ngày:
+        // Ngày 1: 30% cá ăn cực nhiệt -> Ngày 2 (hôm sau khai trương): giảm dần -> Từ Ngày 3 trở đi: về hồ bình thường như mọi khi!
+        if (this.isOpeningLake) {
+            this.openingDay = (this.openingDay || 1) + 1;
+            if (this.openingDay === 2) {
+                // Giảm một nửa số cá frenzy (còn ~15%) và tăng nhẹ cảnh giác
+                let toggle = false;
+                this.fishSchools.forEach(f => {
+                    if (f.isOpeningFrenzy) {
+                        toggle = !toggle;
+                        if (toggle) {
+                            f.isOpeningFrenzy = false;
+                            f.caution = Math.min(0.65, (f.caution || 0.2) + 0.20);
+                        } else {
+                            f.caution = Math.min(0.55, (f.caution || 0.2) + 0.12);
+                        }
+                    }
+                });
+                const msg = '📅 HÔM SAU KHAI TRƯƠNG (Ngày 2): Độ nhiệt đàn cá khai trương bắt đầu giảm dần so với ngày đầu!';
+                this.lastMindLog = msg;
+                window.dispatchEvent(new CustomEvent('real_life_scenario', { detail: { message: msg } }));
+            } else if (this.openingDay === 3) {
+                this.fishSchools.forEach(f => {
+                    if (f.isOpeningFrenzy) {
+                        f.isOpeningFrenzy = false;
+                        f.caution = Math.min(0.72, (f.caution || 0.3) + 0.18);
+                    }
+                });
+                const msg = '📅 NGÀY 3 SAU KHAI TRƯƠNG: Đàn cá đã ổn định và ăn về nhịp hồ dịch vụ bình thường như mọi khi!';
+                this.lastMindLog = msg;
+                window.dispatchEvent(new CustomEvent('real_life_scenario', { detail: { message: msg } }));
+            }
         }
         // Duy trì tổng lượng cá dưới hồ luôn đạt tối thiểu 1,5 tấn - 2,0 tấn (1.500kg - 2.000kg)
         const curBiomass = this.getTotalBiomassKg();

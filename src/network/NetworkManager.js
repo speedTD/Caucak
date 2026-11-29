@@ -142,6 +142,11 @@ export class NetworkManager {
                 this.realOnlineCount = 1;
                 this.clearRealPlayers();
                 this.emitUIEvent({ type: 'ROOM_STATUS', mode: 'SIMULATED_ONLINE', roomName: this.roomName, onlineCount: 1 });
+                // Tự động kết nối lại sau 3.5 giây nếu mất kết nối tạm thời
+                if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
+                this._reconnectTimer = setTimeout(() => {
+                    this.tryConnectWebSocket();
+                }, 3500);
             };
 
             this.socket.onerror = () => {
@@ -223,6 +228,9 @@ export class NetworkManager {
                     target.fishCount += 1;
                     target.totalWeight = parseFloat((target.totalWeight + fish.weight).toFixed(2));
                     target.biggestFish = Math.max(target.biggestFish, fish.weight);
+                    if (this._bubbleSystem && typeof this._bubbleSystem.recordLakeCatch === 'function') {
+                        this._bubbleSystem.recordLakeCatch(fish.weight, 0, -14);
+                    }
                 }
                 this.emitUIEvent({
                     type: 'LANDED',
@@ -246,22 +254,162 @@ export class NetworkManager {
     upsertRealPlayer(id, name, data = {}) {
         let rp = this.realPlayers.get(id);
         if (!rp) {
+            // Tạo bảng màu áo/mũ riêng theo mã người chơi để dễ phân biệt các cần thủ online
+            let hash = 0;
+            for (let i = 0; i < String(id).length; i++) hash = ((hash << 5) - hash) + String(id).charCodeAt(i);
+            const shirtPalette = [0x059669, 0x2563eb, 0xd97706, 0xe11d48, 0x7c3aed, 0x0d9488];
+            const hatPalette = [0xfacc15, 0x38bdf8, 0xfb923c, 0xf43f5e, 0xa78bfa, 0x34d399];
+            const colorIdx = Math.abs(hash) % shirtPalette.length;
+
+            const group = new THREE.Group();
+            const initX = (data.pos && typeof data.pos.x === 'number') ? data.pos.x : 0;
+            const initZ = (data.pos && typeof data.pos.z === 'number') ? data.pos.z : 22;
+            const initYaw = typeof data.yaw === 'number' ? data.yaw : 0;
+            group.position.set(initX, 0.25, initZ);
+            group.rotation.y = initYaw + Math.PI;
+
             const avatar = createRealisticHumanCharacter({
-                shirtColor: 0x059669,
+                shirtColor: shirtPalette[colorIdx],
                 pantsColor: 0x1e293b,
-                hatColor: 0xfacc15,
+                hatColor: hatPalette[colorIdx],
                 isSeated: false
             });
-            avatar.position.set(data.pos ? data.pos.x : 0, 0, data.pos ? data.pos.z : 23);
-            this.realGroup.add(avatar);
+            group.add(avatar);
+
+            // Thùng câu mini (chỉ hiện khi người chơi ngồi xuống bến câu)
+            const stoolBox = new THREE.Mesh(
+                new THREE.BoxGeometry(0.46, 0.36, 0.34),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.3 })
+            );
+            stoolBox.position.set(0, 0.18, -0.06);
+            stoolBox.visible = false;
+            group.add(stoolBox);
+
+            // Cần câu đài Carbon 3D (16 vòng uốn cong chữ C realtime theo rodBend & rodLean)
+            const ROD_RINGS = 16;
+            const ROD_RADIAL = 6;
+            const rodRadii = [];
+            for (let r = 0; r <= ROD_RINGS; r++) {
+                rodRadii.push(THREE.MathUtils.lerp(0.016, 0.0022, r / ROD_RINGS));
+            }
+            const rodPositions = new Float32Array((ROD_RINGS + 1) * (ROD_RADIAL + 1) * 3);
+            const rodIndices = [];
+            for (let r = 0; r < ROD_RINGS; r++) {
+                for (let k = 0; k < ROD_RADIAL; k++) {
+                    const a = r * (ROD_RADIAL + 1) + k;
+                    const b = a + 1;
+                    const c = a + (ROD_RADIAL + 1);
+                    const d = c + 1;
+                    rodIndices.push(a, c, b, b, c, d);
+                }
+            }
+            const rodGeo = new THREE.BufferGeometry();
+            rodGeo.setAttribute('position', new THREE.BufferAttribute(rodPositions, 3));
+            rodGeo.setIndex(rodIndices);
+            const rodMat = new THREE.MeshStandardMaterial({
+                color: 0x111827,
+                emissive: 0x1e3a8a,
+                emissiveIntensity: 0.2,
+                metalness: 0.85,
+                roughness: 0.22
+            });
+            const rodMesh = new THREE.Mesh(rodGeo, rodMat);
+            rodMesh.frustumCulled = false;
+            rodMesh.visible = false;
+            group.add(rodMesh);
+
+            // Dây trục nối đọt cần -> phao / cá
+            const lineGeo = new THREE.BufferGeometry();
+            lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+            const fishingLine = new THREE.Line(
+                lineGeo,
+                new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 })
+            );
+            fishingLine.frustumCulled = false;
+            fishingLine.visible = false;
+            group.add(fishingLine);
+
+            // Phao câu 3D của người chơi online
+            const floatGroup = new THREE.Group();
+            const fBody = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.012, 0.006, 0.14, 8),
+                new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 })
+            );
+            floatGroup.add(fBody);
+            const fTip = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.005, 0.005, 0.22, 8),
+                new THREE.MeshBasicMaterial({ color: 0x22c55e })
+            );
+            fTip.position.y = 0.16;
+            floatGroup.add(fTip);
+            floatGroup.position.set(0, -0.25, 5.2);
+            floatGroup.visible = false;
+            group.add(floatGroup);
+
+            // Cá 3D quẫy nước khi người chơi online đang bo cá!
+            const fishGroup = new THREE.Group();
+            const realFish = buildRealisticFish('CARP', 5.0, { noScale: true });
+            fishGroup.add(realFish);
+            fishGroup.visible = false;
+            group.add(fishGroup);
+
+            const waterSpray = new THREE.Mesh(
+                new THREE.RingGeometry(0.06, 0.30, 16),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide })
+            );
+            waterSpray.rotation.x = -Math.PI / 2;
+            waterSpray.visible = false;
+            group.add(waterSpray);
+
+            // Biển tên & trạng thái realtime nổi trên đầu người chơi thật
+            const badgeCanvas = document.createElement('canvas');
+            badgeCanvas.width = 512;
+            badgeCanvas.height = 128;
+            const ctx = badgeCanvas.getContext('2d');
+            const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+            group.userData.badgeData = { ctx, badgeTex, lastTitle: '', lastSub: '' };
+            this.updateAnglerBadge(group, `🟢 ${name || 'Cần Thủ Online'}`, 'Đang đi dạo quanh hồ', '#10b981');
+
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex, transparent: true }));
+            sprite.position.set(0, 2.35, 0);
+            sprite.scale.set(2.9, 0.72, 1);
+            group.add(sprite);
+
+            this.realGroup.add(group);
+
             rp = {
                 id,
                 name: name || 'Cần Thủ Online',
                 fishCount: data.fishCount || 0,
                 totalWeight: data.totalWeight || 0,
                 biggestFish: data.biggestFish || 0,
+                money: typeof data.money === 'number' ? data.money : 1000000,
+                momCount: data.momCount || 0,
                 isReal: true,
-                mesh: avatar
+                mesh: group,
+                avatar,
+                stoolBox,
+                rodMesh,
+                rodGeo,
+                rodRadii,
+                ROD_RINGS,
+                ROD_RADIAL,
+                fishingLine,
+                floatGroup,
+                fishGroup,
+                fishTail: realFish.userData ? realFish.userData.tailPivot : null,
+                waterSpray,
+                targetPos: new THREE.Vector3(initX, 0.25, initZ),
+                targetYaw: initYaw,
+                state: data.state || 'ROAM',
+                targetBend: data.rodBend || 0,
+                currentBend: data.rodBend || 0,
+                targetLean: data.rodLean || 0,
+                currentLean: data.rodLean || 0,
+                fishWeight: data.fishWeight || 0,
+                strikeTimer: 0,
+                walkPhase: 0,
+                rippleTimer: 0
             };
             this.realPlayers.set(id, rp);
         } else {
@@ -269,14 +417,46 @@ export class NetworkManager {
             if (typeof data.fishCount === 'number') rp.fishCount = data.fishCount;
             if (typeof data.totalWeight === 'number') rp.totalWeight = data.totalWeight;
             if (typeof data.biggestFish === 'number') rp.biggestFish = data.biggestFish;
+            if (typeof data.money === 'number') rp.money = data.money;
+            if (typeof data.momCount === 'number') rp.momCount = data.momCount;
+            if (data.pos && typeof data.pos.x === 'number' && typeof data.pos.z === 'number') {
+                rp.targetPos.set(data.pos.x, 0.25, data.pos.z);
+            }
+            if (typeof data.yaw === 'number') rp.targetYaw = data.yaw;
+            if (data.state) rp.state = data.state;
         }
         return rp;
     }
 
     handleRemoteSync(senderId, senderName, payload) {
+        if (!payload) return;
         const rp = this.upsertRealPlayer(senderId, senderName);
-        if (rp && rp.mesh && payload && payload.pos) {
-            rp.mesh.position.set(payload.pos.x, 0, payload.pos.z);
+        if (!rp) return;
+
+        const px = (payload.pos && typeof payload.pos.x === 'number') ? payload.pos.x
+            : (typeof payload.x === 'number' ? payload.x : null);
+        const pz = (payload.pos && typeof payload.pos.z === 'number') ? payload.pos.z
+            : (typeof payload.z === 'number' ? payload.z : null);
+        if (px !== null && pz !== null) {
+            rp.targetPos.set(px, 0.25, pz);
+        }
+        if (typeof payload.yaw === 'number') {
+            rp.targetYaw = payload.yaw;
+        }
+        if (payload.state) {
+            rp.state = payload.state;
+        }
+        if (typeof payload.rodBend === 'number') {
+            rp.targetBend = payload.rodBend;
+        }
+        if (typeof payload.rodLean === 'number') {
+            rp.targetLean = payload.rodLean;
+        }
+        if (typeof payload.fishWeight === 'number') {
+            rp.fishWeight = payload.fishWeight;
+        }
+        if (payload.strike) {
+            rp.strikeTimer = 0.55;
         }
     }
 
@@ -806,24 +986,238 @@ export class NetworkManager {
         }
     }
 
-    syncLocalPlayerState(delta, playerPos, gameplayState, rodBend, fishWeight) {
+    syncLocalPlayerState(delta, playerPos, playerYaw = 0, gameplayState = 'ROAM', rodBend = 0, rodLean = 0, fishWeight = 0, isStriking = false) {
         this.syncAccumulator += delta;
-        if (this.syncAccumulator >= 0.05) {
+        const stateChanged = this._lastSyncedState !== gameplayState;
+        const strikeTriggered = isStriking && !this._lastSyncedStrike;
+        this._lastSyncedStrike = !!isStriking;
+
+        if (this.syncAccumulator >= 0.065 || stateChanged || strikeTriggered) {
             this.syncAccumulator = 0;
+            this._lastSyncedState = gameplayState;
             if (this.mode === 'WEBSOCKET' && this.socket && this.socket.readyState === WebSocket.OPEN) {
+                const rx = Number(playerPos.x.toFixed(2));
+                const ry = Number(playerPos.y.toFixed(2));
+                const rz = Number(playerPos.z.toFixed(2));
                 this.sendPacket(NET_EVENTS.PLAYER_STATE_SYNC, {
-                    x: Number(playerPos.x.toFixed(2)),
-                    z: Number(playerPos.z.toFixed(2)),
+                    pos: { x: rx, y: ry, z: rz },
+                    x: rx,
+                    z: rz,
+                    yaw: Number((playerYaw || 0).toFixed(3)),
                     state: gameplayState,
-                    rodBend: Number(rodBend.toFixed(2)),
-                    fishWeight: fishWeight || 0
+                    rodBend: Number((rodBend || 0).toFixed(2)),
+                    rodLean: Number((rodLean || 0).toFixed(2)),
+                    fishWeight: Number((fishWeight || 0).toFixed(2)),
+                    strike: !!strikeTriggered
                 });
             }
         }
     }
 
+    updateRealPlayers(delta, now, bubbleSystem) {
+        this.realPlayers.forEach(rp => {
+            const group = rp.mesh;
+            if (!group) return;
+
+            // 1. Nội suy vị trí mượt 60 FPS & tính vận tốc bước đi
+            const prevX = group.position.x;
+            const prevZ = group.position.z;
+            const posLerp = Math.min(1, delta * 11);
+            group.position.x = THREE.MathUtils.lerp(group.position.x, rp.targetPos.x, posLerp);
+            group.position.z = THREE.MathUtils.lerp(group.position.z, rp.targetPos.z, posLerp);
+            const moveSpeed = Math.hypot(group.position.x - prevX, group.position.z - prevZ) / Math.max(0.001, delta);
+
+            // Nội suy góc xoay nhân vật (shortest angular distance)
+            const desiredRotY = rp.targetYaw + Math.PI;
+            let diffY = desiredRotY - group.rotation.y;
+            while (diffY > Math.PI) diffY -= Math.PI * 2;
+            while (diffY < -Math.PI) diffY += Math.PI * 2;
+            group.rotation.y += diffY * Math.min(1, delta * 12);
+
+            const isSeatedState = rp.state && rp.state !== 'ROAM';
+            const isCastingOrWaiting = rp.state === 'CASTING' || rp.state === 'FLOAT_WAIT' || rp.state === 'BITING';
+            const isFighting = rp.state === 'FIGHTING';
+            if (rp.strikeTimer > 0) rp.strikeTimer = Math.max(0, rp.strikeTimer - delta);
+
+            // 2. Diễn hoạt cơ thể 3D: Đi bộ vs Ngồi câu vs Giật cần vs Bo cá
+            const ud = rp.avatar && rp.avatar.userData ? rp.avatar.userData : null;
+            rp.stoolBox.visible = isSeatedState;
+
+            if (ud) {
+                if (!isSeatedState) {
+                    // Đứng / Đi bộ quanh hồ
+                    if (ud.hipsPivot) ud.hipsPivot.position.y = THREE.MathUtils.lerp(ud.hipsPivot.position.y, 0.88, delta * 10);
+                    if (ud.torsoPivot) {
+                        ud.torsoPivot.rotation.x = THREE.MathUtils.lerp(ud.torsoPivot.rotation.x, moveSpeed > 0.35 ? 0.08 : 0, delta * 8);
+                        ud.torsoPivot.rotation.z = THREE.MathUtils.lerp(ud.torsoPivot.rotation.z, 0, delta * 8);
+                    }
+                    if (moveSpeed > 0.25) {
+                        rp.walkPhase += delta * Math.min(14, 5.5 + moveSpeed * 1.4);
+                        const swing = Math.sin(rp.walkPhase) * Math.min(0.62, moveSpeed * 0.14);
+                        if (ud.leftLegPivot) ud.leftLegPivot.rotation.x = swing;
+                        if (ud.rightLegPivot) ud.rightLegPivot.rotation.x = -swing;
+                        if (ud.leftKneePivot) ud.leftKneePivot.rotation.x = Math.max(0, -swing * 0.65);
+                        if (ud.rightKneePivot) ud.rightKneePivot.rotation.x = Math.max(0, swing * 0.65);
+                        if (ud.leftArmPivot) ud.leftArmPivot.rotation.x = -swing * 0.7;
+                        if (ud.rightArmPivot) ud.rightArmPivot.rotation.x = swing * 0.7;
+                    } else {
+                        if (ud.leftLegPivot) ud.leftLegPivot.rotation.x = THREE.MathUtils.lerp(ud.leftLegPivot.rotation.x, 0, delta * 8);
+                        if (ud.rightLegPivot) ud.rightLegPivot.rotation.x = THREE.MathUtils.lerp(ud.rightLegPivot.rotation.x, 0, delta * 8);
+                        if (ud.leftKneePivot) ud.leftKneePivot.rotation.x = THREE.MathUtils.lerp(ud.leftKneePivot.rotation.x, 0, delta * 8);
+                        if (ud.rightKneePivot) ud.rightKneePivot.rotation.x = THREE.MathUtils.lerp(ud.rightKneePivot.rotation.x, 0, delta * 8);
+                        if (ud.leftArmPivot) ud.leftArmPivot.rotation.x = THREE.MathUtils.lerp(ud.leftArmPivot.rotation.x, 0.04, delta * 8);
+                        if (ud.rightArmPivot) ud.rightArmPivot.rotation.x = THREE.MathUtils.lerp(ud.rightArmPivot.rotation.x, 0.04, delta * 8);
+                    }
+                } else {
+                    // Tư thế ngồi thùng câu đài chuẩn
+                    if (ud.hipsPivot) ud.hipsPivot.position.y = THREE.MathUtils.lerp(ud.hipsPivot.position.y, 0.44, delta * 10);
+                    if (ud.leftLegPivot) ud.leftLegPivot.rotation.x = THREE.MathUtils.lerp(ud.leftLegPivot.rotation.x, -1.35, delta * 10);
+                    if (ud.rightLegPivot) ud.rightLegPivot.rotation.x = THREE.MathUtils.lerp(ud.rightLegPivot.rotation.x, -1.35, delta * 10);
+                    if (ud.leftKneePivot) ud.leftKneePivot.rotation.x = THREE.MathUtils.lerp(ud.leftKneePivot.rotation.x, 1.38, delta * 10);
+                    if (ud.rightKneePivot) ud.rightKneePivot.rotation.x = THREE.MathUtils.lerp(ud.rightKneePivot.rotation.x, 1.38, delta * 10);
+
+                    const strikeKick = rp.strikeTimer > 0 ? Math.sin((rp.strikeTimer / 0.55) * Math.PI) : 0;
+                    const fightPull = isFighting ? Math.min(1, 0.35 + rp.currentBend * 0.65) : 0;
+                    if (ud.torsoPivot) {
+                        ud.torsoPivot.rotation.x = THREE.MathUtils.lerp(ud.torsoPivot.rotation.x, -0.18 * fightPull - 0.24 * strikeKick, delta * 10);
+                        ud.torsoPivot.rotation.z = THREE.MathUtils.lerp(ud.torsoPivot.rotation.z, -rp.currentLean * 0.22, delta * 10);
+                    }
+                    if (ud.rightArmPivot) {
+                        ud.rightArmPivot.rotation.x = THREE.MathUtils.lerp(ud.rightArmPivot.rotation.x, -0.85 - 0.55 * fightPull - 0.85 * strikeKick, delta * 12);
+                    }
+                    if (ud.leftArmPivot) {
+                        ud.leftArmPivot.rotation.x = THREE.MathUtils.lerp(ud.leftArmPivot.rotation.x, isFighting ? -0.75 : -0.35, delta * 10);
+                    }
+                }
+            }
+
+            // 3. Cập nhật Cần Câu Carbon 3D + Dây + Phao + Cá quẫy nước
+            const showRod = isSeatedState;
+            rp.rodMesh.visible = showRod;
+            rp.fishingLine.visible = isCastingOrWaiting || isFighting;
+            rp.floatGroup.visible = isCastingOrWaiting;
+            rp.fishGroup.visible = isFighting;
+            rp.waterSpray.visible = isFighting;
+
+            rp.currentBend = THREE.MathUtils.lerp(rp.currentBend, isFighting ? Math.max(0.32, rp.targetBend) : 0.04, delta * 8);
+            rp.currentLean = THREE.MathUtils.lerp(rp.currentLean, isFighting ? rp.targetLean : 0, delta * 8);
+
+            if (showRod) {
+                const strikeLift = rp.strikeTimer > 0 ? Math.sin((rp.strikeTimer / 0.55) * Math.PI) * 1.45 : 0;
+                const bend = rp.currentBend;
+                const lean = rp.currentLean;
+                const rodLen = 4.6;
+                const handX = 0.20 + lean * 0.14;
+                const handY = 0.86 + bend * 0.28 + strikeLift * 0.22;
+                const handZ = 0.34;
+
+                const posAttr = rp.rodGeo.attributes.position;
+                let tipX = handX, tipY = handY, tipZ = handZ + rodLen;
+
+                for (let r = 0; r <= rp.ROD_RINGS; r++) {
+                    const t = r / rp.ROD_RINGS;
+                    const baseLift = (isFighting ? 1.55 : 0.42) + strikeLift;
+                    const archY = t * baseLift - Math.pow(t, 2.2) * bend * 2.35;
+                    const archZ = t * rodLen * (1.0 - bend * 0.22);
+                    const lateral = Math.pow(t, 1.5) * lean * 1.45 + (isFighting ? Math.sin(now * 9 + t * 2) * bend * 0.14 : 0);
+
+                    const cx = handX + lateral;
+                    const cy = handY + archY;
+                    const cz = handZ + archZ;
+                    const radius = rp.rodRadii[r];
+
+                    for (let k = 0; k <= rp.ROD_RADIAL; k++) {
+                        const theta = (k / rp.ROD_RADIAL) * Math.PI * 2;
+                        const idxV = r * (rp.ROD_RADIAL + 1) + k;
+                        posAttr.setXYZ(idxV, cx + Math.cos(theta) * radius, cy + Math.sin(theta) * radius, cz);
+                    }
+                    if (r === rp.ROD_RINGS) {
+                        tipX = cx; tipY = cy; tipZ = cz;
+                    }
+                }
+                posAttr.needsUpdate = true;
+
+                // Vị trí phao / cá
+                let endX = 0, endY = -0.22, endZ = 5.2;
+                if (isFighting) {
+                    const fScale = THREE.MathUtils.clamp(0.45 + (rp.fishWeight || 3) * 0.055, 0.45, 1.35);
+                    rp.fishGroup.scale.setScalar(fScale);
+                    endX = lean * 1.8 + Math.sin(now * 3.8) * 1.1;
+                    endZ = 4.6 + Math.cos(now * 2.7) * 0.9;
+                    endY = -0.22 + Math.sin(now * 7.5) * 0.08;
+                    rp.fishGroup.position.set(endX, endY, endZ);
+                    rp.fishGroup.rotation.y = Math.atan2(Math.cos(now * 3.8), -Math.sin(now * 2.7));
+                    if (rp.fishTail) rp.fishTail.rotation.y = Math.sin(now * 22) * 0.52;
+
+                    rp.waterSpray.position.set(endX, -0.23, endZ);
+                    const spScale = 0.8 + Math.sin(now * 16) * 0.35;
+                    rp.waterSpray.scale.set(spScale, spScale, 1);
+
+                    rp.rippleTimer += delta;
+                    if (bubbleSystem && rp.rippleTimer >= 0.45) {
+                        rp.rippleTimer = 0;
+                        const wPos = new THREE.Vector3(endX, 0, endZ);
+                        group.localToWorld(wPos);
+                        if (typeof bubbleSystem.spawnRipple === 'function') {
+                            bubbleSystem.spawnRipple(wPos.x, wPos.z, 1.25);
+                        }
+                    }
+                } else if (isCastingOrWaiting) {
+                    const biteDip = rp.state === 'BITING' ? -0.10 * Math.abs(Math.sin(now * 10)) : Math.sin(now * 2.4) * 0.015;
+                    rp.floatGroup.position.set(0, -0.24 + biteDip, 5.2);
+                    endX = 0; endY = -0.20 + biteDip; endZ = 5.2;
+                }
+
+                // Cập nhật dây trục nối đọt cần tới phao / cá
+                if (rp.fishingLine.visible) {
+                    const lineAttr = rp.fishingLine.geometry.attributes.position;
+                    const count = lineAttr.count;
+                    const sag = isFighting ? 0 : 0.08;
+                    for (let i = 0; i < count; i++) {
+                        const t = i / (count - 1);
+                        lineAttr.setXYZ(
+                            i,
+                            THREE.MathUtils.lerp(tipX, endX, t),
+                            THREE.MathUtils.lerp(tipY, endY, t) - Math.sin(t * Math.PI) * sag,
+                            THREE.MathUtils.lerp(tipZ, endZ, t)
+                        );
+                    }
+                    lineAttr.needsUpdate = true;
+                }
+            }
+
+            // 4. Cập nhật Biển Tên & Trạng Thái Realtime
+            let subText = 'Đang đi dạo quanh hồ';
+            let badgeColor = '#10b981';
+            if (isFighting) {
+                subText = `🔥 ĐANG BO CÁ${rp.fishWeight > 0 ? ` (${rp.fishWeight.toFixed(1)}kg)` : ''}!`;
+                badgeColor = '#ef4444';
+            } else if (rp.strikeTimer > 0) {
+                subText = '⚡ VỪA GIẬT CẦN!';
+                badgeColor = '#f59e0b';
+            } else if (rp.state === 'BITING') {
+                subText = '🎯 PHAO ĐANG NHẤP CÁ ĂN!';
+                badgeColor = '#f59e0b';
+            } else if (rp.state === 'FLOAT_WAIT' || rp.state === 'CASTING') {
+                subText = '🎣 Đang thả câu chờ cá';
+                badgeColor = '#38bdf8';
+            } else if (rp.state === 'SEATED') {
+                subText = '🪑 Đang ngồi chuẩn bị mồi';
+                badgeColor = '#38bdf8';
+            } else if (moveSpeed > 0.35) {
+                subText = '🚶 Đang đi tìm bến câu';
+                badgeColor = '#10b981';
+            }
+            this.updateAnglerBadge(group, `🟢 ${rp.name}`, subText, badgeColor);
+        });
+    }
+
     update(delta, bubbleSystem) {
+        if (bubbleSystem) this._bubbleSystem = bubbleSystem;
         const now = performance.now() * 0.001;
+
+        // Cập nhật đồng bộ 60 FPS toàn bộ nhân vật Người Chơi Online Thật trong phòng hồ
+        this.updateRealPlayers(delta, now, bubbleSystem);
 
         this.remotePlayers.forEach(bot => {
             bot.actionTimer -= delta;

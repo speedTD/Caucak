@@ -115,7 +115,11 @@ function getRoomRoster(roomId) {
                 money: typeof info.money === 'number' ? info.money : 1000000,
                 momCount: info.momCount || 0,
                 pos: info.pos || { x: 0, y: 1.7, z: 22 },
-                state: info.state || 'SEATED'
+                yaw: typeof info.yaw === 'number' ? info.yaw : 0,
+                state: info.state || 'ROAM',
+                rodBend: info.rodBend || 0,
+                rodLean: info.rodLean || 0,
+                fishWeight: info.fishWeight || 0
             });
         }
     });
@@ -374,7 +378,11 @@ wss.on('connection', (ws) => {
                     totalWeight: p.totalWeight || 0,
                     biggestFish: p.biggestFish || 0,
                     pos: { x: 0, y: 1.7, z: 22 },
-                    state: 'ROAM'
+                    yaw: 0,
+                    state: 'ROAM',
+                    rodBend: 0,
+                    rodLean: 0,
+                    fishWeight: 0
                 };
                 clients.set(ws, info);
 
@@ -393,8 +401,17 @@ wss.on('connection', (ws) => {
             } else if (type === 'PLAYER_STATE_SYNC') {
                 const info = clients.get(ws);
                 if (info && info.roomId) {
-                    if (payload.pos) info.pos = payload.pos;
+                    if (payload.pos && typeof payload.pos.x === 'number' && typeof payload.pos.z === 'number') {
+                        info.pos = { x: payload.pos.x, y: payload.pos.y ?? 1.7, z: payload.pos.z };
+                    } else if (typeof payload.x === 'number' && typeof payload.z === 'number') {
+                        info.pos = { x: payload.x, y: 1.7, z: payload.z };
+                        payload.pos = info.pos;
+                    }
+                    if (typeof payload.yaw === 'number') info.yaw = payload.yaw;
                     if (payload.state) info.state = payload.state;
+                    if (typeof payload.rodBend === 'number') info.rodBend = payload.rodBend;
+                    if (typeof payload.rodLean === 'number') info.rodLean = payload.rodLean;
+                    if (typeof payload.fishWeight === 'number') info.fishWeight = payload.fishWeight;
                     broadcastToRoom(info.roomId, packet, ws);
                 }
 

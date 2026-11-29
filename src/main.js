@@ -82,6 +82,9 @@ class GameApp {
         this.currentLake = lake;
         this.environment.loadLake(lake);
         this.gameplay.currentLake = lake;
+        if (this.bubbleSystem && typeof this.bubbleSystem.configureForLake === 'function') {
+            this.bubbleSystem.configureForLake(lake);
+        }
         this.network.initSimulatedOnlineAnglers();
         if (this.network && typeof this.network.joinLakeRoom === 'function') {
             this.network.joinLakeRoom(lake.id, lake.name);
@@ -207,9 +210,12 @@ class GameApp {
         this.network.syncLocalPlayerState(
             delta,
             this.player.position,
+            this.player.yaw,
             this.gameplay.state,
             this.gameplay.lineTension,
-            this.gameplay.hookedFish ? this.gameplay.hookedFish.weight : 0
+            this.gameplay.playerRodLean || 0,
+            this.gameplay.hookedFish ? this.gameplay.hookedFish.weight : 0,
+            (this.gameplay.strikeWhipTimer || 0) > 0
         );
         this.ui.update(delta, this.player.position);
 
@@ -222,23 +228,57 @@ class GameApp {
         this.renderer.clear();
         this.renderer.render(this.scene, this.camera);
 
-        // 2. Render Kính Ngắm Phao Cận Cảnh HD (Picture-in-Picture Float Cam) góc trên bên trái
+        // 2. Render Kính Ngắm Phao Cận Cảnh HD (Picture-in-Picture Float Cam) khớp 100% khung DOM #pip-float-frame
         if (this.gameplay.shouldRenderFloatPiP()) {
-            const pipW = 230;
-            const pipH = 245;
-            const pipX = 20;
-            // Trong WebGL, gốc Y=0 nằm ở cạnh dưới màn hình
-            const pipY = h - 75 - pipH;
+            const pipEl = document.getElementById('pip-float-frame');
+            let pipW = 244;
+            let pipH = 344;
+            let pipX = 14;
+            let pipY = h - 62 - pipH;
+
+            if (pipEl && pipEl.style.display !== 'none') {
+                const rect = pipEl.getBoundingClientRect();
+                if (rect.width > 40 && rect.height > 40) {
+                    const pad = 2; // Thu vào 2px đúng viền border 2.5px để không bao giờ thò nền xanh ra ngoài khung bo góc
+                    pipX = Math.round(rect.left + pad);
+                    pipW = Math.max(40, Math.round(rect.width - pad * 2));
+                    pipH = Math.max(40, Math.round(rect.height - pad * 2));
+                    // Trong WebGL, gốc Y=0 nằm ở cạnh dưới màn hình
+                    pipY = Math.round(h - rect.bottom + pad);
+                }
+            }
 
             this.gameplay.pipCamera.aspect = pipW / pipH;
             this.gameplay.pipCamera.updateProjectionMatrix();
 
-            // Tạm ẩn FPV Rig (và ẩn dây trục khi chân phao đã lặn xuống dưới mặt nước) để Kính Ngắm Phao không bao giờ bị lộ dây thừa
+            // Tạm ẩn FPV Rig, dây trục (khi phao đã đứng) và các hạt bọt tăm / bọt sóng lớn để Kính Ngắm Phao trong vắt không có cục trắng che phao!
             const prevFpvVis = this.gameplay.fpvRig.visible;
             this.gameplay.fpvRig.visible = false;
             const prevLineVis = this.gameplay.fishingLine ? this.gameplay.fishingLine.visible : false;
             if (this.gameplay.fishingLine && (this.gameplay.state !== FISHING_STATES.CASTING || this.gameplay.castElapsed > 1.35)) {
                 this.gameplay.fishingLine.visible = false;
+            }
+
+            const hiddenBubbles = [];
+            if (this.bubbleSystem && Array.isArray(this.bubbleSystem.bubbles)) {
+                for (let i = 0; i < this.bubbleSystem.bubbles.length; i++) {
+                    const m = this.bubbleSystem.bubbles[i].mesh;
+                    if (m && m.visible) {
+                        m.visible = false;
+                        hiddenBubbles.push(m);
+                    }
+                }
+            }
+            const hiddenFoams = [];
+            if (this.environment && Array.isArray(this.environment.foamParticles)) {
+                for (let i = 0; i < this.environment.foamParticles.length; i++) {
+                    const f = this.environment.foamParticles[i];
+                    const m = f && f.mesh ? f.mesh : f;
+                    if (m && m.visible) {
+                        m.visible = false;
+                        hiddenFoams.push(m);
+                    }
+                }
             }
 
             this.renderer.setViewport(pipX, pipY, pipW, pipH);
@@ -251,6 +291,8 @@ class GameApp {
             if (this.gameplay.fishingLine) {
                 this.gameplay.fishingLine.visible = prevLineVis;
             }
+            for (let i = 0; i < hiddenBubbles.length; i++) hiddenBubbles[i].visible = true;
+            for (let i = 0; i < hiddenFoams.length; i++) hiddenFoams[i].visible = true;
             this.renderer.setScissorTest(false);
         }
     }
