@@ -1300,56 +1300,70 @@ export class FishingGameplay {
             const pull = this.fishPullDir || 0;   // -1 (Cá lôi Trái) .. +1 (Cá lôi Phải)
             const weightFactor = THREE.MathUtils.clamp((this.hookedFish.weight || 3) / 10.0, 0.45, 1.35);
 
+            // Hướng phương vị THỰC TẾ của con cá so với mặt cần thủ (-1.15 Trái .. +1.15 Phải)
+            const curFishDist = Math.max(2.4, this.fishDistance || 5.5);
+            const curFishLat = this.fishLateralX || 0;
+            const fishBearing = THREE.MathUtils.clamp(curFishLat / (curFishDist * 0.65), -1.15, 1.15);
+            // Đọt cần linh hoạt: luôn bị dây cước kéo dẻo hướng thẳng về vị trí thật của cá (kể cả khi tay người chơi đang kéo ngược chiều!)
+            const tipAimSide = THREE.MathUtils.clamp(fishBearing * 0.95 - lean * 0.55 + pull * 0.16, -1.35, 1.35);
+            this.targetTipSide = tipAimSide;
+            this.targetTipWhip = (0.35 + tension * 0.85) * weightFactor + shake * 2.2;
+
             // Cú sốc 0.16s đầu tiên ngay khi đóng lưỡi ngập hàm cá: vút dựng cổ tay rồi khựng cong chữ C!
             const inStrikeSnap = (this.strikeWhipTimer > 0 && this.strikeWhipHit);
             const snapProgress = inStrikeSnap ? (1.0 - this.strikeWhipTimer / this.strikeWhipDuration) : 1.0;
 
             if (inStrikeSnap && snapProgress < 0.32) {
                 targetPitch = -32;
-                targetYaw = 6;
-                targetBendDown = 0.45 + snapProgress * 2.4;
-                targetBendSide = pull * 0.25;
+                targetYaw = 4 - fishBearing * 8;
+                targetBendDown = 0.48 + snapProgress * 2.35;
+                targetBendSide = fishBearing * 0.45;
             } else if (this.stakeHazard) {
-                const bSide = (this.stakeHazard.side === 'LEFT' ? -0.62 : 0.62);
+                const bSide = (this.stakeHazard.side === 'LEFT' ? -0.68 : 0.68);
                 targetPitch = -48 + vert * 12;
-                targetYaw = 6 - lean * 18;
-                targetRoll = -lean * 24 + (this.stakeHazard.side === 'LEFT' ? -6 : 6);
-                targetBendDown = 1.24 + tension * 0.22 + vert * 0.14 + shake * 1.5;
-                targetBendSide = bSide - lean * 0.16;
+                targetYaw = 4 - lean * 22 - fishBearing * 6;
+                targetRoll = -lean * 22;
+                targetBendDown = 1.18 + tension * 0.24 + vert * 0.14 + shake * 1.4;
+                targetBendSide = THREE.MathUtils.clamp(bSide - lean * 0.22, -0.95, 0.95);
                 sidePosShiftX = lean * 0.085;
                 sidePosShiftY = vert * 0.04;
             } else if (this.fightPhase === FIGHT_PHASES.UNDER_PIER) {
                 targetPitch = -54 + Math.max(-0.5, vert) * 20;
-                targetYaw = 6 - lean * 10;
+                targetYaw = 4 - lean * 14 - fishBearing * 8;
                 targetRoll = -lean * 12;
-                targetBendDown = (this.isCounteringCorrectly ? 1.28 : 0.92) + vert * 0.16 + shake * 1.3;
-                targetBendSide = pull * 0.25;
+                targetBendDown = (this.isCounteringCorrectly ? 1.24 : 0.88) + vert * 0.16 + shake * 1.25;
+                targetBendSide = THREE.MathUtils.clamp(fishBearing * 0.65 - lean * 0.18, -0.85, 0.85);
                 sidePosShiftY = vert * 0.045;
             } else if (this.fightPhase === FIGHT_PHASES.PIN_SURFACE) {
-                targetPitch = -52 + vert * 14;
-                targetYaw = 6 - lean * 12;
+                targetPitch = -50 + vert * 14;
+                targetYaw = 4 - lean * 16 - fishBearing * 10;
                 targetRoll = -lean * 14;
-                targetBendDown = (this.isCounteringCorrectly ? 1.02 : 0.68) + vert * 0.15 + shake * 0.65;
-                targetBendSide = pull * 0.22 - lean * 0.12;
+                targetBendDown = (this.isCounteringCorrectly ? 0.98 : 0.66) + vert * 0.15 + shake * 0.65;
+                targetBendSide = THREE.MathUtils.clamp(fishBearing * 0.72 - lean * 0.20, -0.88, 0.88);
                 sidePosShiftX = lean * 0.05;
                 sidePosShiftY = vert * 0.04;
             } else if (this.fightPhase === FIGHT_PHASES.TAP_TO_NET) {
-                targetPitch = -48 + vert * 10;
-                targetYaw = 8 - lean * 8;
+                targetPitch = -46 + vert * 10;
+                targetYaw = 6 - lean * 10 - fishBearing * 8;
                 targetRoll = -lean * 8;
-                targetBendDown = 0.74;
-                targetBendSide = -0.06;
+                targetBendDown = 0.72;
+                targetBendSide = fishBearing * 0.45;
             } else {
-                // PHA DÒNG CÁ 4 HƯỚNG (LÊN GHÌ • XUỐNG NHẢ • TRÁI/PHẢI MỞ BÁT):
-                // Kéo Lên (+1) dựng cần cong chữ C • Kéo Xuống (-1) hạ đọt nhả căng • Kéo Trái/Phải đảo cần mở bát!
-                targetPitch = -55 + vert * 18 + Math.abs(lean) * 3;
-                targetYaw = 6 - lean * 19;      // Nghiêng cần Trái (-1) -> Yaw +25°, Nghiêng Phải (+1) -> Yaw -13°
-                targetRoll = -lean * 25;        // Xoay cổ tay lật nghiêng mặt phẳng cong của cần
-                targetBendDown = Math.max(0.32, (0.76 + tension * 0.48 * weightFactor + vert * 0.22) + shake * 1.25);
-                targetBendSide = THREE.MathUtils.clamp(pull * 0.56 - lean * 0.15 + shake * 0.35, -0.72, 0.72);
+                // PHA DÒNG CÁ 4 HƯỚNG CHUẨN VẬT LÝ:
+                // - Gốc cần quay & nghiêng đúng hướng tay người chơi kéo (lean) + dõi nhẹ theo vị trí cá (fishBearing)
+                // - Thân cần uốn vòng chữ C theo lực căng dây + trọng lượng cá
+                // - Đọt cần 38% cuối uốn dẻo linh hoạt hướng thẳng về tọa độ con cá trên mặt nước!
+                targetPitch = -54 + vert * 18 + Math.abs(lean) * 4;
+                targetYaw = 4 - lean * 24 - fishBearing * 10;
+                targetRoll = -lean * 22;
+                targetBendDown = Math.max(0.32, (0.72 + tension * 0.46 * weightFactor + vert * 0.20) + shake * 1.15);
+                targetBendSide = THREE.MathUtils.clamp(fishBearing * 0.78 - lean * 0.28 + pull * 0.12 + shake * 0.30, -0.95, 0.95);
                 sidePosShiftX = lean * 0.095;
                 sidePosShiftY = vert * 0.05 - Math.abs(lean) * 0.03;
             }
+        } else {
+            this.targetTipSide = 0;
+            this.targetTipWhip = 0;
         }
 
         // Chuyển đổi mượt mà Vị Trí Gốc Cần, Tỷ Lệ Scale và Camera FOV giữa Ngồi thường vs Bo Cá Góc Nhìn Thứ 3
@@ -1414,6 +1428,20 @@ export class FishingGameplay {
         this.sideBendVelocity *= Math.max(0, 1.0 - 10.5 * delta);
         this.currentBendSide += this.sideBendVelocity * delta;
 
+        // Lò xo bậc 2 riêng cho ĐỌT CẦN MỀM LINH HOẠT (38% cuối cần có độ đàn hồi nhanh & nhạy theo từng cú chạy/lắc đầu của cá!)
+        this.currentTipSide = this.currentTipSide || 0;
+        this.tipSideVel = this.tipSideVel || 0;
+        this.currentTipWhip = this.currentTipWhip || 0;
+        this.tipWhipVel = this.tipWhipVel || 0;
+
+        this.tipSideVel += ((this.targetTipSide || 0) - this.currentTipSide) * 140.0 * delta;
+        this.tipSideVel *= Math.max(0, 1.0 - 9.2 * delta);
+        this.currentTipSide += this.tipSideVel * delta;
+
+        this.tipWhipVel += ((this.targetTipWhip || 0) - this.currentTipWhip) * 155.0 * delta;
+        this.tipWhipVel *= Math.max(0, 1.0 - 9.8 * delta);
+        this.currentTipWhip += this.tipWhipVel * delta;
+
         // Đặt góc cho gốc cần
         this.rodRootGroup.rotation.order = 'YXZ';
         this.rodRootGroup.rotation.x = THREE.MathUtils.degToRad(this.currentPitchDeg);
@@ -1439,9 +1467,15 @@ export class FishingGameplay {
             for (let r = 0; r <= rings; r++) {
                 const t = r / rings;
                 if (r > 0) {
-                    const flexWeight = Math.pow(t, 1.65) * 0.042;
-                    pitchAngle += this.currentBendDown * flexWeight;
-                    sideAngle += this.currentBendSide * flexWeight;
+                    // Phân bổ độ cứng chuẩn cần đài Carbon 28-action:
+                    // - 62% thân gốc & giữa uốn vòng chịu lực (backbone)
+                    // - 38% đọt cần siêu dẻo & linh hoạt uốn đuổi theo đúng tọa độ con cá + rung đàn hồi!
+                    const bodyFlex = Math.pow(t, 1.55) * 0.036;
+                    const tipZone = Math.max(0, (t - 0.58) / 0.42);
+                    const tipFlex = Math.pow(tipZone, 1.75) * 0.044;
+
+                    pitchAngle += this.currentBendDown * bodyFlex + this.currentTipWhip * tipFlex;
+                    sideAngle += this.currentBendSide * bodyFlex + this.currentTipSide * tipFlex;
 
                     const txStep = Math.sin(sideAngle) * Math.cos(pitchAngle);
                     const tyStep = Math.cos(sideAngle) * Math.cos(pitchAngle);

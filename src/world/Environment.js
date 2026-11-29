@@ -506,72 +506,55 @@ export class Environment {
                 varying vec2 vUv;
 
                 void main() {
-                    // 1. Hai lớp Normal Map trôi chéo theo chiều gió tạo gợn sóng lăn tăn cực thật
-                    vec2 uv1 = vWorldPos.xz * 0.075 + vec2(uTime * 0.026, uTime * 0.014) * uWindStrength;
-                    vec2 uv2 = vWorldPos.xz * 0.135 + vec2(-uTime * 0.019, uTime * 0.029) * uWindStrength;
-                    vec2 uv3 = vWorldPos.xz * 0.310 + vec2(uTime * 0.042, -uTime * 0.031) * uWindStrength;
+                    // 1. Hai lớp Normal Map trôi chéo nhẹ GPU, giữ gợn sóng lăn tăn mượt mà
+                    vec2 uv1 = vWorldPos.xz * 0.08 + vec2(uTime * 0.024, uTime * 0.013) * uWindStrength;
+                    vec2 uv2 = vWorldPos.xz * 0.16 + vec2(-uTime * 0.018, uTime * 0.027) * uWindStrength;
 
                     vec3 n1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
                     vec3 n2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
-                    vec3 n3 = texture2D(uNormalMap, uv3).rgb * 2.0 - 1.0;
 
-                    vec3 tangentN = normalize(vec3(
-                        (n1.x * 0.55 + n2.x * 0.45 + n3.x * 0.28) * (0.28 + uWindStrength * 0.16),
+                    float bumpAmt = 0.24 + uWindStrength * 0.14;
+                    vec3 N = normalize(vec3(
+                        (n1.x * 0.58 + n2.x * 0.42) * bumpAmt,
                         1.0,
-                        (n1.y * 0.55 + n2.y * 0.45 + n3.y * 0.28) * (0.28 + uWindStrength * 0.16)
+                        (n1.y * 0.58 + n2.y * 0.42) * bumpAmt
                     ));
-                    vec3 N = normalize(tangentN);
                     vec3 V = normalize(cameraPosition - vWorldPos);
                     vec3 L = normalize(uSunDir);
 
-                    // 2. Hiệu ứng Fresnel vật lý (nhìn thẳng thấy độ sâu nước & dễ soi phao; nhìn xiên phản chiếu bầu trời + mây + bóng cây)
+                    // 2. Fresnel vật lý (nhìn xuống rõ phao/tăm; nhìn xiên phản chiếu bầu trời + rặng cây)
                     float NdotV = max(dot(N, V), 0.001);
-                    float fresnel = 0.03 + 0.97 * pow(1.0 - NdotV, 4.2);
-                    // Giữ độ phản chiếu thanh thoát để vùng nhìn xuống phao luôn sắc nét
-                    float reflFactor = clamp(fresnel * mix(0.76, 0.48, uTurbidity), 0.04, 0.78);
+                    float fresnel = 0.03 + 0.97 * pow(1.0 - NdotV, 4.0);
+                    float reflFactor = clamp(fresnel * mix(0.72, 0.46, uTurbidity), 0.04, 0.74);
 
-                    // 3. Màu phản chiếu bầu trời + dải mây nhẹ + bóng rặng cây ven bờ
                     vec3 R = reflect(-V, N);
-                    float skyT = clamp(R.y * 1.45 + 0.08, 0.0, 1.0);
-                    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(skyT, 0.65));
-                    // Bóng rặng tre / bờ cây xanh thẫm phản chiếu ở góc thấp
-                    float treeBand = smoothstep(0.24, 0.02, R.y) * smoothstep(-0.1, 0.05, R.y);
-                    vec3 treeReflCol = mix(vec3(0.06, 0.16, 0.09), vec3(0.02, 0.05, 0.06), uNightFactor);
-                    skyRefl = mix(skyRefl, treeReflCol, treeBand * 0.42);
+                    float skyT = clamp(R.y * 1.4 + 0.08, 0.0, 1.0);
+                    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, sqrt(skyT));
+                    float treeBand = smoothstep(0.22, 0.02, R.y) * smoothstep(-0.1, 0.05, R.y);
+                    skyRefl = mix(skyRefl, mix(vec3(0.06, 0.16, 0.09), vec3(0.02, 0.05, 0.06), uNightFactor), treeBand * 0.38);
 
-                    // 4. Màu thân nước (nông ven bờ sáng trong -> sâu giữa hồ thẫm xanh rêu)
-                    float edgeDistX = max(0.0, uHalfSize.x - abs(vWorldPos.x));
-                    float edgeDistZ = max(0.0, uHalfSize.y - abs(vWorldPos.z));
-                    float edgeDist = min(edgeDistX, edgeDistZ);
-                    float depthT = smoothstep(0.0, 12.0, edgeDist);
-                    vec3 bodyCol = mix(uWaterColor * 1.15, mix(uWaterColor, uDeepColor, 0.55), depthT);
-
-                    // Gợn sáng khúc xạ nhẹ dưới mặt nước (caustic shimmer)
-                    float caustic = sin(vWorldPos.x * 1.4 + uTime * 2.1 + n1.x * 3.0) * cos(vWorldPos.z * 1.3 - uTime * 1.7 + n2.y * 3.0);
-                    bodyCol += uWaterColor * max(0.0, caustic) * 0.07 * (1.0 - uTurbidity * 0.6) * (1.0 - uNightFactor * 0.7);
-
-                    // Trộn màu nước & phản chiếu bầu trời
+                    // 3. Màu thân nước (nông ven bờ -> sâu giữa hồ)
+                    float edgeDist = min(max(0.0, uHalfSize.x - abs(vWorldPos.x)), max(0.0, uHalfSize.y - abs(vWorldPos.z)));
+                    float depthT = smoothstep(0.0, 11.0, edgeDist);
+                    vec3 bodyCol = mix(uWaterColor * 1.12, mix(uWaterColor, uDeepColor, 0.52), depthT);
                     vec3 col = mix(bodyCol, skyRefl, reflFactor);
 
-                    // 5. Ánh nắng lấp lánh trên đỉnh sóng (Sun Specular Glints & Broad Sun Path)
+                    // 4. Ánh nắng lấp lánh nhẹ GPU (tối ưu số mũ thấp + sắc nét)
                     vec3 H = normalize(L + V);
                     float NdotH = max(dot(N, H), 0.0);
-                    float specTight = pow(NdotH, 320.0) * 1.95;
-                    float specBroad = pow(NdotH, 36.0) * 0.24;
-                    float sunVis = mix(1.0, 0.28, uNightFactor) * (1.0 - uTurbidity * 0.35);
+                    float specTight = pow(NdotH, 96.0) * 1.35;
+                    float specBroad = pow(NdotH, 20.0) * 0.18;
+                    float sunVis = mix(1.0, 0.25, uNightFactor) * (1.0 - uTurbidity * 0.35);
                     col += uSunColor * (specTight + specBroad) * sunVis;
 
-                    // 6. Viền bọt nước rất mỏng sát mép kè đá bê tông
-                    float shoreFoam = smoothstep(0.65, 0.0, edgeDist) * (0.28 + 0.22 * sin(vWorldPos.x * 2.5 + vWorldPos.z * 2.5 + uTime * 2.6));
-                    col = mix(col, mix(vec3(0.86, 0.94, 0.95), vec3(0.28, 0.38, 0.45), uNightFactor), clamp(shoreFoam, 0.0, 0.35));
+                    // 5. Viền bọt mỏng sát kè đá + sương mù chân trời
+                    float shoreFoam = smoothstep(0.55, 0.0, edgeDist) * 0.28;
+                    col = mix(col, mix(vec3(0.86, 0.94, 0.95), vec3(0.28, 0.38, 0.45), uNightFactor), shoreFoam);
 
-                    // 7. Sương mù chiều sâu hòa quyện chân trời
                     float camDist = length(cameraPosition - vWorldPos);
-                    float fogAmt = smoothstep(130.0, 420.0, camDist);
-                    col = mix(col, uFogColor, fogAmt * 0.85);
+                    col = mix(col, uFogColor, smoothstep(135.0, 420.0, camDist) * 0.85);
 
-                    float alpha = mix(0.88, 0.96, clamp(depthT * 0.7 + reflFactor * 0.4, 0.0, 1.0));
-                    gl_FragColor = vec4(col, alpha);
+                    gl_FragColor = vec4(col, mix(0.88, 0.95, clamp(depthT * 0.7 + reflFactor * 0.35, 0.0, 1.0)));
                 }
             `
         });
@@ -606,10 +589,10 @@ export class Environment {
             this.weather === 'RAINY' ? this.rainyWaterColor : this.sunnyWaterColor
         );
 
-        // 1. MẶT NƯỚC HỒ THỰC TẾ CAO CẤP (CUSTOM GLSL SHADER: SÓNG GERSTNER + DUAL NORMAL MAP + PHẢN CHIẾU FRESNEL BẦU TRỜI/MÂY + NẮNG LẤP LÁNH)
+        // 1. MẶT NƯỚC HỒ THỰC TẾ TỐI ƯU HIỆU NĂNG (GLSL SHADER NHẸ MƯỢT: SÓNG GERSTNER + 2 LỚP NORMAL MAP + PHẢN CHIẾU FRESNEL)
         const waterW = this.lakeHalfW * 2;
         const waterD = this.lakeHalfD * 2;
-        const waterGeo = new THREE.PlaneGeometry(waterW, waterD, 110, 76);
+        const waterGeo = new THREE.PlaneGeometry(waterW, waterD, 36, 26);
         this.waterNormalTex = createWaterNormalTexture();
         this.waterNormalTex.wrapS = THREE.RepeatWrapping;
         this.waterNormalTex.wrapT = THREE.RepeatWrapping;
