@@ -2554,13 +2554,13 @@ export class FishingGameplay {
         this.lineCutWakeGroup.add(this.lineRoosterTail);
         this.scene.add(this.lineCutWakeGroup);
 
-        // HỆ THỐNG 48 HẠT NƯỚC BẮN TUNG TÓE KHI CƯỚC XÉ NƯỚC, CÁ QUẪY ĐUÔI & NHẢY SANTO
+        // HỆ THỐNG 48 HẠT NƯỚC BẮN TUNG TÓE NHỎ TRONG TRẺO KHI XẢ Ổ, CƯỚC XÉ NƯỚC, CÁ QUẪY ĐUÔI & NHẢY SANTO
         this.waterSprayDrops = [];
-        const dropGeo = new THREE.SphereGeometry(0.028, 7, 7);
+        const dropGeo = new THREE.SphereGeometry(0.013, 8, 8);
         const dropMat = new THREE.MeshBasicMaterial({
-            color: 0xf0f9ff,
+            color: 0xe0f2fe,
             transparent: true,
-            opacity: 0.92
+            opacity: 0.58
         });
         for (let i = 0; i < 48; i++) {
             const drop = new THREE.Mesh(dropGeo, dropMat);
@@ -3705,6 +3705,26 @@ export class FishingGameplay {
         this.setFightFishModel(this.hookedFish.speciesKey, this.hookedFish.weight, !!this.hookedFish.isTaggedPrize);
     }
 
+    updateWaterSprayDrops(delta) {
+        if (!this.waterSprayDrops) return;
+        for (let i = 0; i < this.waterSprayDrops.length; i++) {
+            const d = this.waterSprayDrops[i];
+            if (d.life > 0) {
+                d.life -= delta;
+                d.vy -= 9.8 * delta;
+                d.mesh.position.x += d.vx * delta;
+                d.mesh.position.y += d.vy * delta;
+                d.mesh.position.z += d.vz * delta;
+                if (d.life <= 0 || d.mesh.position.y <= 0.0) {
+                    d.life = 0;
+                    d.mesh.visible = false;
+                }
+            } else if (d.mesh.visible) {
+                d.mesh.visible = false;
+            }
+        }
+    }
+
     hideAllWaterSpray() {
         if (this.lineCutWakeGroup) this.lineCutWakeGroup.visible = false;
         if (this.fishMudBoil) this.fishMudBoil.visible = false;
@@ -4673,22 +4693,7 @@ export class FishingGameplay {
             }
         }
 
-        // Cập nhật các hạt bọt nước 3D bắn lên mặt hồ
-        if (this.waterSprayDrops) {
-            this.waterSprayDrops.forEach(d => {
-                if (d.life > 0) {
-                    d.life -= delta;
-                    d.vy -= 9.8 * delta;
-                    d.mesh.position.x += d.vx * delta;
-                    d.mesh.position.y += d.vy * delta;
-                    d.mesh.position.z += d.vz * delta;
-                    if (d.life <= 0 || d.mesh.position.y < 0.0) {
-                        d.life = 0;
-                        d.mesh.visible = false;
-                    }
-                }
-            });
-        }
+        // Đã chuyển cập nhật hạt bọt nước sang updateWaterSprayDrops(delta) chạy ở mọi trạng thái (kể cả khi xả ổ / giật hụt)!
 
         if (this.isSantoJumping) {
             // Animation Cá Santo lộn vòng 360 độ trên không trung + vẫy đuôi mạnh
@@ -5021,12 +5026,15 @@ export class FishingGameplay {
                     this.scene.remove(prj.mesh);
                     soundManager.playWaterSplash(0.88);
                     this.bubbleSystem.spawnRipple(prj.end.x, prj.end.z, 1.35);
-                    this.spawnWaterSprayBurst(prj.end.x, prj.end.z, 9, 2.2, 1.35);
+                    this.spawnWaterSprayBurst(prj.end.x, prj.end.z, 7, 1.75, 1.05);
                     this.bubbleSystem.addGroundBaitSpot(prj.end.x, prj.end.z, prj.baitData);
                     this.groundBaitProjectiles.splice(i, 1);
                 }
             }
         }
+
+        // Luôn cập nhật vật lý rơi xuống mặt nước của các giọt bắn tung tóe (tránh bị treo đơ trên không trung khi xả ổ!)
+        this.updateWaterSprayDrops(delta);
 
         // 1D. Cập nhật đàn Cá 3D bơi lượn & vẫy đuôi bên trong Rọng Cá Ngâm Nước
         if (this.keepnetFishList && this.keepnetFishList.length > 0) {

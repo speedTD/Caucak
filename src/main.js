@@ -349,6 +349,15 @@ class GameApp {
                     }
                 }
             }
+            if (this.gameplay && Array.isArray(this.gameplay.waterSprayDrops)) {
+                for (let i = 0; i < this.gameplay.waterSprayDrops.length; i++) {
+                    const m = this.gameplay.waterSprayDrops[i].mesh;
+                    if (m && m.visible) {
+                        m.visible = false;
+                        hiddenFoams.push(m);
+                    }
+                }
+            }
 
             this.renderer.setViewport(pipX, pipY, pipW, pipH);
             this.renderer.setScissor(pipX, pipY, pipW, pipH);
