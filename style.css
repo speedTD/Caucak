@@ -150,17 +150,17 @@ body, html {
     100% { transform: translateY(-2px); box-shadow: 0 0 20px rgba(245, 158, 11, 0.8); }
 }
 
-/* ==================== KÍNH NGẮM PHAO CẬN CẢNH HD (PICTURE-IN-PICTURE FLOAT CAM) ==================== */
+/* ==================== KÍNH NGẮM PHAO CẬN CẢNH HD DÁNG DÀI DỄ NHÌN ==================== */
 .pip-float-frame {
     position: absolute;
-    top: 62px;
+    top: 58px;
     left: 14px;
-    width: 248px;
-    height: 392px;
-    max-height: calc(100vh - 148px);
-    border: 2.5px solid #38bdf8;
-    border-radius: 14px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 0 20px rgba(15, 23, 42, 0.55);
+    width: 258px;
+    height: min(496px, calc(100vh - 134px));
+    min-height: 360px;
+    border: 2.5px solid rgba(56, 189, 248, 0.92);
+    border-radius: 16px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68), inset 0 0 22px rgba(15, 23, 42, 0.45);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -170,8 +170,8 @@ body, html {
 }
 
 .pip-header {
-    background: rgba(15, 23, 42, 0.86);
-    padding: 6px 10px;
+    background: rgba(15, 23, 42, 0.88);
+    padding: 5px 10px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -211,22 +211,26 @@ body, html {
 
 .pip-waterline {
     position: absolute;
-    left: 15%;
-    right: 15%;
-    top: 63%;
-    height: 1px;
-    border-top: 1px dashed rgba(56, 189, 248, 0.6);
+    left: 10%;
+    right: 12%;
+    top: 64%;
+    height: 1.5px;
+    border-top: 1.5px dashed rgba(56, 189, 248, 0.78);
+    box-shadow: 0 0 6px rgba(56, 189, 248, 0.45);
 }
 
 .pip-scale-marks {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    font-size: 9.5px;
+    justify-content: space-between;
+    height: 82%;
+    gap: 0;
+    font-size: 10px;
+    font-weight: 700;
     font-family: monospace;
-    color: rgba(226, 232, 240, 0.82);
+    color: rgba(241, 245, 249, 0.88);
     text-align: right;
-    text-shadow: 0 1px 2px #000;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
 .pip-scale-marks .zero-mark {

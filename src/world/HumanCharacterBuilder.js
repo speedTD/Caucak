@@ -358,7 +358,8 @@ export function createRealisticHumanCharacter(options = {}) {
         skinColor = 0xf1c8a0,
         shoeColor = 0x18181b,
         pose = 'SEATED_FISHING',
-        hasVest = false
+        hasVest = false,
+        headScale = 1.18
     } = options;
 
     const seed = Math.abs(Math.floor((Number(shirtColor) || 1) * 0.37 + (Number(hatColor) || 3) * 0.11));
@@ -461,19 +462,58 @@ export function createRealisticHumanCharacter(options = {}) {
     zipper.rotation.x = -0.18;
     upperBody.add(zipper);
 
+    let hipTowelPivot = null;
     if (hasVest) {
-        const vest = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.200, 0.168, 0.44, 24), vestMat));
-        vest.scale.set(1.20, 1.0, 0.82);
-        vest.position.y = 0.41;
+        // Áo ghi-lê câu đài chuyên nghiệp ôm sát cơ lưng chữ V (không dùng ống trụ thô!)
+        const vestPts = [
+            new THREE.Vector2(0.158, 0.17),
+            new THREE.Vector2(0.154, 0.24),
+            new THREE.Vector2(0.170, 0.35),
+            new THREE.Vector2(0.191, 0.48),
+            new THREE.Vector2(0.196, 0.55),
+            new THREE.Vector2(0.152, 0.61)
+        ];
+        const vestGeo = new THREE.LatheGeometry(vestPts, 28);
+        vestGeo.scale(1.17, 1.0, 0.82);
+        vestGeo.computeVertexNormals();
+        const vest = shadowed(new THREE.Mesh(vestGeo, vestMat));
+        vest.position.y = 0.03;
         upperBody.add(vest);
-        [-0.082, 0.082].forEach(px => {
-            const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.092, 0.026), vestMat);
-            pocket.position.set(px, 0.44, 0.15);
+
+        // Dải phản quang ngang bả vai sau lưng + mảng lưới thoáng khí lưng áo ghi-lê (nhìn cực nét ở góc nhìn thứ 3!)
+        const backReflectStrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.012), hatBandMat);
+        backReflectStrip.position.set(0, 0.51, -0.156);
+        upperBody.add(backReflectStrip);
+
+        const backPatch = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.010), beltMat);
+        backPatch.position.set(0, 0.41, -0.150);
+        upperBody.add(backPatch);
+
+        // Túi hộp trước ngực & bên sườn
+        [-0.084, 0.084].forEach(px => {
+            const pocket = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.088, 0.024), vestMat));
+            pocket.position.set(px, 0.42, 0.148);
             upperBody.add(pocket);
         });
+
+        // Bao kìm gỡ cá bên hông phải + Khăn lau mồi màu xanh rủ bên hông trái đung đưa khi bo cá!
+        const pliersHolster = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.11, 0.048), beltMat));
+        pliersHolster.position.set(-0.185, 0.13, 0.02);
+        upperBody.add(pliersHolster);
+
+        hipTowelPivot = new THREE.Group();
+        hipTowelPivot.position.set(0.182, 0.155, -0.02);
+        const towel = shadowed(new THREE.Mesh(
+            new THREE.BoxGeometry(0.016, 0.19, 0.075),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.85 })
+        ));
+        towel.position.y = -0.09;
+        towel.rotation.z = 0.08;
+        hipTowelPivot.add(towel);
+        upperBody.add(hipTowelPivot);
     }
 
-    // ==================== 2. ĐẦU CHIBI: MẶT VẼ TAY + TÓC 3D + MŨ ====================
+    // ==================== 2. ĐẦU NHÂN VẬT: MẶT VẼ TAY + TÓC 3D + MŨ ====================
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.675, 0);
 
@@ -481,8 +521,8 @@ export function createRealisticHumanCharacter(options = {}) {
     neck.position.set(0, 0.05, 0.004);
     headGroup.add(neck);
 
-    // Toàn bộ khối đầu được phóng to tỉ lệ semi-chibi cân đối quanh điểm chân cổ
-    const HEAD_SCALE = 1.35;
+    // Tỉ lệ đầu tùy biến mượt: 1.05 chuẩn người thật khi đứng bo cá góc nhìn thứ 3, 1.18 semi-chibi dễ thương
+    const HEAD_SCALE = headScale;
     const head = new THREE.Group();
     head.position.set(0, 0.09, 0.006);
     head.scale.setScalar(HEAD_SCALE);
@@ -629,6 +669,11 @@ export function createRealisticHumanCharacter(options = {}) {
         const button = new THREE.Mesh(new THREE.SphereGeometry(0.009, 10, 8), hatMat);
         button.position.set(0, skullCenterY + R * 1.07, -0.024);
         head.add(button);
+
+        // Khóa gài sau gáy mũ lưỡi trai (nhìn từ camera sau lưng lúc bo cá rất thật!)
+        const backStrap = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.012, 0.014), beltMat);
+        backStrap.position.set(0, skullCenterY + 0.014, -R * 1.02);
+        head.add(backStrap);
     } else if (hatType === 'BUCKET') {
         const crown = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.128, 0.092, 32), hatMat));
         crown.position.set(0, skullCenterY + 0.086, -0.004);
@@ -846,7 +891,8 @@ export function createRealisticHumanCharacter(options = {}) {
         leftLegPivot: leftLeg.hipPivot,
         rightLegPivot: rightLeg.hipPivot,
         leftKneePivot: leftLeg.kneePivot,
-        rightKneePivot: rightLeg.kneePivot
+        rightKneePivot: rightLeg.kneePivot,
+        hipTowelPivot
     };
 
     return human;

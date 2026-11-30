@@ -304,12 +304,15 @@ export class UIManager {
                 <div class="pip-reticle-overlay">
                     <div class="pip-waterline"></div>
                     <div class="pip-scale-marks">
-                        <span>+3</span>
-                        <span>+2</span>
-                        <span>+1</span>
+                        <span>+5 ━</span>
+                        <span>+4 ╌</span>
+                        <span>+3 ━</span>
+                        <span>+2 ╌</span>
+                        <span>+1 ━</span>
                         <span class="zero-mark">MẶT NƯỚC</span>
-                        <span>-1</span>
-                        <span>-2</span>
+                        <span>-1 ━</span>
+                        <span>-2 ╌</span>
+                        <span>-3 ━</span>
                     </div>
                 </div>
                 <div class="pip-footer" id="pip-float-footer">Phao Nano 11 Nấc Quang Học</div>

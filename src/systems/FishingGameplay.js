@@ -76,7 +76,7 @@ export class FishingGameplay {
         this.hardRunScreamCooldown = 0;
 
         // Camera phụ Picture-in-Picture (PiP) Zoom cận cảnh Phao Đài thời gian thực
-        this.pipCamera = new THREE.PerspectiveCamera(15, 1.0, 0.1, 120);
+        this.pipCamera = new THREE.PerspectiveCamera(17.5, 1.0, 0.1, 120);
 
         // Cần câu đài Carbon Liền Khối Uốn Cong Mượt (Continuous Deformable Tube Mesh)
         this.rodRootGroup = null;
@@ -97,7 +97,7 @@ export class FishingGameplay {
 
         // Vị trí và Tỷ lệ Cần Câu khi Ngồi thường (FPV) vs Đứng Bo Cá Góc Nhìn Thứ 3 (TPV Action Cam)
         this.baseRodPos = new THREE.Vector3(0.24, -0.29, -0.38);
-        this.fightRodPos = new THREE.Vector3(0.05, 0.10, -0.16);
+        this.fightRodPos = new THREE.Vector3(0.07, -0.18, -0.06);
         this.currentRodPos = new THREE.Vector3(0.24, -0.29, -0.38);
         this.normalFov = 68;
         this.fightFov = 64;
@@ -1138,32 +1138,33 @@ export class FishingGameplay {
         this.fpvArmGroup = armGroup;
         this.rodRootGroup.add(armGroup);
 
-        // 2 Điểm neo bàn tay chuẩn xác dọc cán cần để Nhân Vật Cần Thủ 3D (TPV) nắm khớp 2 tay vào đúng cán EVA & đối trọng gốc cần!
+        // 2 Điểm neo bàn tay chuẩn xác dọc cán cần để Nhân Vật Cần Thủ 3D (TPV) nắm khít 2 tay vào đúng cán EVA & đối trọng gốc cần!
         this.rodFrontGripAnchor = new THREE.Object3D();
-        this.rodFrontGripAnchor.position.set(0, 0.30, 0);
+        this.rodFrontGripAnchor.position.set(0, 0.34, 0);
         this.rodRootGroup.add(this.rodFrontGripAnchor);
 
         this.rodButtGripAnchor = new THREE.Object3D();
-        this.rodButtGripAnchor.position.set(0, 0.055, 0);
+        this.rodButtGripAnchor.position.set(0, 0.08, 0);
         this.rodRootGroup.add(this.rodButtGripAnchor);
 
         this.fpvRig.add(this.rodRootGroup);
 
-        // NHÂN VẬT CẦN THỦ 3D TOÀN THÂN (HIỆN LÊN KHI CAMERA CHUYỂN RA GÓC NHÌN THỨ 3 BO CÁ)
+        // NHÂN VẬT CẦN THỦ 3D TOÀN THÂN TỈ LỆ NGƯỜI THẬT SĂN CHẮC (HIỆN LÊN KHI CAMERA CHUYỂN RA GÓC NHÌN THỨ 3 BO CÁ)
         this.tpvAnglerGroup = createRealisticHumanCharacter({
             pose: 'STANDING',
             shirtColor: 0x0284c7,
-            sleeveColor: 0xf1f5f9,
-            vestColor: 0x0f172a,
-            pantsColor: 0x1e293b,
+            sleeveColor: 0xe2e8f0,
+            vestColor: 0x1e293b,
+            pantsColor: 0x0f172a,
             hatColor: 0x0f172a,
             hatType: 'CAP',
             wearGlasses: true,
-            hasVest: true
+            hasVest: true,
+            headScale: 1.05
         });
         this.tpvAnglerGroup.visible = false;
-        this.tpvAnglerGroup.scale.setScalar(0.98);
-        this.tpvAnglerGroup.position.set(0.02, -0.86, -0.02);
+        this.tpvAnglerGroup.scale.setScalar(1.0);
+        this.tpvAnglerGroup.position.set(0.04, -1.00, 0.25);
         this.tpvAnglerGroup.rotation.y = Math.PI;
         this.fpvRig.add(this.tpvAnglerGroup);
 
@@ -1187,18 +1188,19 @@ export class FishingGameplay {
         this.hasSeatAnchor = true;
     }
 
-    // Giải động học ngược 2 khớp xương tay (2-Bone Analytical IK) giúp 2 bàn tay cần thủ luôn ôm khít cán cần câu 3D!
-    solveTwoBoneArmIK(arm, upperBody, targetWorldPos, poleLocalDir) {
+    // Giải động học ngược 2 khớp xương tay (2-Bone Analytical IK) + Xoay cổ tay ôm khít dọc thân cán cần câu 3D!
+    solveTwoBoneArmIK(arm, upperBody, targetWorldPos, poleLocalDir, rodAxisWorld = null) {
         if (!arm || !upperBody || !targetWorldPos) return;
-        const L1 = 0.26;
-        const L2 = 0.255;
+        const L1 = 0.262;
+        const L2 = 0.256;
         const pShoulder = arm.shoulderPivot.position;
         const pTarget = upperBody.worldToLocal(targetWorldPos.clone());
         const toTarget = pTarget.sub(pShoulder);
         const rawDist = toTarget.length();
         if (rawDist < 0.04) return;
 
-        const d = THREE.MathUtils.clamp(rawDist, 0.12, L1 + L2 - 0.004);
+        // Giữ nhẹ 1 độ cong khuỷu tay tối thiểu để cánh tay luôn có lực cơ bắp tự nhiên, không bao giờ thẳng đơ như que củi
+        const d = THREE.MathUtils.clamp(rawDist, 0.14, L1 + L2 - 0.018);
         const dir = toTarget.normalize();
 
         const cosShoulder = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
@@ -1206,10 +1208,10 @@ export class FishingGameplay {
         const cosElbow = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1);
         const elbowBend = Math.PI - Math.acos(cosElbow);
 
-        // Vector hướng khuỷu tay (hạ tự nhiên xuống dưới & mở nhẹ sang hai bên sườn)
+        // Vector hướng khuỷu tay ổn định (hạ tự nhiên xuống dưới & mở vừa phải sang hai bên sườn)
         const perp = poleLocalDir.clone().addScaledVector(dir, -poleLocalDir.dot(dir));
         if (perp.lengthSq() < 0.0001) {
-            perp.set(0, -1, 0).addScaledVector(dir, -dir.y);
+            perp.set(0, -1, -0.3).addScaledVector(dir, -dir.y);
         }
         perp.normalize();
 
@@ -1217,17 +1219,29 @@ export class FishingGameplay {
         const elbowLocalPos = upperArmDir.clone().multiplyScalar(L1);
         const forearmDir = dir.clone().multiplyScalar(d).sub(elbowLocalPos).normalize();
 
-        const xAxis = forearmDir.clone().cross(upperArmDir);
+        // Trục X khớp khuỷu luôn tính từ perp × upperArmDir để tránh lật khớp đột ngột khi elbowBend nhỏ
+        const xAxis = perp.clone().cross(upperArmDir);
         if (xAxis.lengthSq() < 0.00001) {
-            xAxis.copy(perp).cross(upperArmDir);
+            xAxis.set(1, 0, 0);
+        } else {
+            xAxis.normalize();
         }
-        xAxis.normalize();
         const yAxis = upperArmDir.clone().negate();
         const zAxis = xAxis.clone().cross(yAxis).normalize();
 
         const rotMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
         arm.shoulderPivot.quaternion.setFromRotationMatrix(rotMat);
         arm.elbowPivot.rotation.set(-elbowBend, 0, 0);
+
+        // Xoay cổ tay để các ngón tay nắm dọc theo hướng thân cần câu
+        if (arm.handGroup && rodAxisWorld) {
+            arm.elbowPivot.updateMatrixWorld(true);
+            const invElbow = arm.elbowPivot.getWorldQuaternion(new THREE.Quaternion()).invert();
+            const localRodDir = rodAxisWorld.clone().applyQuaternion(invElbow).normalize();
+            const wristPitch = THREE.MathUtils.clamp(Math.atan2(localRodDir.z, -localRodDir.y) * 0.55, -0.65, 0.65);
+            const wristRoll = THREE.MathUtils.clamp(localRodDir.x * 0.5, -0.45, 0.45);
+            arm.handGroup.rotation.set(wristPitch, 0, wristRoll);
+        }
     }
 
     // CẬP NHẬT ĐƯỜNG CONG PARABOL & VẬT LÝ GIẬT CẦN / NGHIÊNG TRÁI PHẢI BO CÁ (CONTINUOUS SMOOTH CURVED ROD PHYSICS)
@@ -4861,76 +4875,109 @@ export class FishingGameplay {
         // 1. Cập nhật đường cong Parabol liền mạch của thân cần câu đài & chuyển động khớp lò xo Ô Che Nắng
         this.applyArticulatedRodPose(delta);
 
-        // 1A. Diễn hoạt vật lý Nhân Vật Cần Thủ 3D (Đứng tấn ghì cần, ngả lưng, xoay hông mở bát Trái/Phải & 2 tay ôm cán cần!)
+        // 1A. Diễn hoạt Động Lực Học Chân Thực Nhân Vật Cần Thủ 3D Lúc Bo Cá:
+        // - Bàn chân đạp trụ chuẩn trên mặt sàn bến gỗ (chân trái bước tấn lên trước, chân phải choãi trụ sau)
+        // - Gốc cần tì sát hông/bụng, 2 bàn tay ôm khít 100% cán cần Carbon không hở 1mm
+        // - Vai, lưng, hông nhún đàn hồi theo nhịp thở gắng sức và từng cú cá giật lắc đầu!
         if (this.tpvAnglerGroup && this.tpvAnglerGroup.visible && this.tpvAnglerGroup.userData) {
             const bones = this.tpvAnglerGroup.userData;
+            const nowT = performance.now() * 0.001;
             const lean = isFightingNow ? (this.playerRodLean || 0) : 0;
             const vert = isFightingNow ? (this.playerRodVert || 0) : 0;
             const tension = isFightingNow ? (this.lineTension || 0.4) : 0.2;
-            const jolt = isFightingNow ? (this.headShakeImpulse || 0) * Math.sin(performance.now() * 0.048) * 0.035 : 0;
+            const breath = Math.sin(nowT * (2.6 + tension * 2.4)) * (0.008 + tension * 0.010);
+            const jolt = isFightingNow ? (this.headShakeImpulse || 0) * Math.sin(nowT * 38.0) * 0.032 : 0;
             const isHaNgu = !!(this.activeFightSkill && this.activeFightSkill.type === 'HA_NGU');
 
-            // Bước chân & dồn trọng tâm hông sang Trái / Phải theo hướng người chơi bo cá
-            this.tpvAnglerGroup.position.set(
-                0.02 + lean * 0.18,
-                -0.86 - Math.max(0, tension - 0.5) * 0.04,
-                -0.02 + Math.max(0, vert) * 0.06
-            );
-            this.tpvAnglerGroup.rotation.y = Math.PI - lean * 0.26;
+            // Cao độ mặt sàn gỗ bến câu chuẩn xác trong hệ tọa độ fpvRig
+            const deckLocalY = THREE.MathUtils.clamp(0.25 - this.seatEyePos.y, -1.12, -0.94);
+            const crouchDip = 0.04 + tension * 0.055 + Math.abs(lean) * 0.03 + (isHaNgu ? 0.10 : 0);
 
-            // Thân trên: Ngả lưng ra sau vững chãi khi Ghì Lên (+vert), cúi dìm đọt khi Hạ Nhả (-vert / Hạ Ngư)
+            // Đặt nhân vật đứng tấn ngay sau gốc cần (z = +0.26) để gốc cần tì sát vào vùng hông/bụng trước mặt!
+            this.tpvAnglerGroup.position.set(
+                0.04 + lean * 0.12,
+                deckLocalY + 0.02,
+                0.26 + Math.max(0, vert) * 0.04 - (isHaNgu ? 0.08 : 0)
+            );
+            // Xoay hông mở bát tự nhiên theo hướng nghiêng cần + đứng chéo tấn 10 độ kiểu cần thủ chuyên nghiệp
+            this.tpvAnglerGroup.rotation.y = Math.PI - 0.16 - lean * 0.32;
+
+            // Thân trên: Hạ trọng tâm tấn (crouchDip), ngả lưng ra sau vững chãi khi Ghì Lên (+vert), gập người khi Hạ Nhả (-vert / Hạ Ngư)
             if (bones.upperBody) {
                 const torsoPitch = isHaNgu
-                    ? 0.28
+                    ? 0.34
                     : (vert >= 0
-                        ? (-0.12 - vert * 0.17 - tension * 0.09 + jolt)
-                        : (0.04 + Math.abs(vert) * 0.18));
-                bones.upperBody.position.set(0, 0.81, 0);
-                bones.upperBody.rotation.set(torsoPitch, -lean * 0.20, lean * 0.09);
+                        ? (-0.10 - vert * 0.19 - tension * 0.09 + breath + jolt)
+                        : (0.06 + Math.abs(vert) * 0.20 + breath));
+                bones.upperBody.position.set(0, 0.83 - crouchDip + breath * 0.5, 0);
+                bones.upperBody.rotation.set(
+                    torsoPitch,
+                    0.12 - lean * 0.18,
+                    lean * 0.11 + jolt * 0.4
+                );
             }
 
-            // Đầu & mũ lưỡi trai dõi mắt nhìn theo vị trí con cá đang rẽ nước
+            // Khăn lau mồi bên hông đung đưa nhẹ theo nhịp dồn lực hông
+            if (bones.hipTowelPivot) {
+                bones.hipTowelPivot.rotation.z = 0.10 + lean * 0.22 + Math.sin(nowT * 4.8) * (0.05 + tension * 0.08);
+                bones.hipTowelPivot.rotation.x = Math.cos(nowT * 3.7) * 0.06;
+            }
+
+            // Đầu & mũ lưỡi trai dõi mắt sắc bén nhìn thẳng theo con cá đang rẽ sóng trên mặt nước
             if (bones.headGroup) {
-                const fishYawTrack = THREE.MathUtils.clamp(-(this.fishLateralX || 0) * 0.075 + lean * 0.22, -0.46, 0.46);
-                bones.headGroup.rotation.set(0.16 - vert * 0.08, fishYawTrack, 0);
+                const curDist = Math.max(2.5, this.fishDistance || 5.5);
+                const fishBear = THREE.MathUtils.clamp((this.fishLateralX || 0) / curDist, -0.8, 0.8);
+                const headYaw = THREE.MathUtils.clamp(-fishBear * 0.55 + lean * 0.24 - 0.08, -0.52, 0.52);
+                const headPitch = 0.14 - vert * 0.10 - (isHaNgu ? 0.18 : 0) - jolt * 0.5;
+                bones.headGroup.rotation.set(headPitch, headYaw, -lean * 0.06);
             }
 
-            // Hai chân đứng tấn vững chãi trên sàn bê tông bến câu (chân trái bước nhẹ lên trước, chân phải trụ sau)
+            // Hai chân đứng tấn rộng thực chiến:
+            // - Chân trái bước lên trước khuỵu gối trụ sát mép sạp
+            // - Chân phải lùi về sau choãi góc trụ vững chống lực cá lôi!
             if (bones.leftLeg && bones.rightLeg) {
-                const kneeFlex = 0.22 + tension * 0.12 + Math.abs(lean) * 0.08;
-                bones.leftLeg.hipPivot.position.set(0.115, 0.84, 0.04);
-                bones.leftLeg.hipPivot.rotation.set(-kneeFlex * 0.68, 0, 0.07 - lean * 0.06);
-                bones.leftLeg.kneePivot.rotation.set(kneeFlex * 1.15, 0, 0);
+                const lKnee = 0.34 + crouchDip * 2.2 + Math.max(0, -lean) * 0.14;
+                bones.leftLeg.hipPivot.position.set(0.115, 0.85 - crouchDip, 0.09);
+                bones.leftLeg.hipPivot.rotation.set(-lKnee * 0.58, 0.08, 0.08 - lean * 0.07);
+                bones.leftLeg.kneePivot.rotation.set(lKnee * 1.05, 0, 0);
 
-                bones.rightLeg.hipPivot.position.set(-0.115, 0.84, -0.05);
-                bones.rightLeg.hipPivot.rotation.set(0.08 - kneeFlex * 0.35, 0, -0.07 - lean * 0.06);
-                bones.rightLeg.kneePivot.rotation.set(kneeFlex * 0.95, 0, 0);
+                const rKnee = 0.26 + crouchDip * 1.8 + Math.max(0, lean) * 0.14;
+                bones.rightLeg.hipPivot.position.set(-0.125, 0.85 - crouchDip, -0.09);
+                bones.rightLeg.hipPivot.rotation.set(0.22 - rKnee * 0.30, -0.22, -0.09 - lean * 0.07);
+                bones.rightLeg.kneePivot.rotation.set(rKnee * 0.92, 0, 0);
             }
 
-            // Khóa 2 bàn tay vào đúng cán cần Carbon (hoặc tay trái cầm cán Vợt Carbon khi cá đã ngửa bụng!)
+            // Khóa 2 bàn tay ôm trọn cán cần Carbon (hoặc tay trái cầm cán Vợt Carbon khi chuẩn bị vợt cá!)
             this.fpvRig.updateMatrixWorld(true);
+            const rodFrontWorld = new THREE.Vector3();
+            const rodButtWorld = new THREE.Vector3();
+            if (this.rodFrontGripAnchor) this.rodFrontGripAnchor.getWorldPosition(rodFrontWorld);
+            if (this.rodButtGripAnchor) this.rodButtGripAnchor.getWorldPosition(rodButtWorld);
+            const rodAxisWorld = rodFrontWorld.clone().sub(rodButtWorld).normalize();
+
             if (bones.upperBody && bones.rightArm && this.rodFrontGripAnchor) {
-                const rightTarget = new THREE.Vector3();
-                this.rodFrontGripAnchor.getWorldPosition(rightTarget);
                 this.solveTwoBoneArmIK(
                     bones.rightArm,
                     bones.upperBody,
-                    rightTarget,
-                    new THREE.Vector3(-0.48, -0.82, -0.25)
+                    rodFrontWorld,
+                    new THREE.Vector3(-0.55, -0.78, -0.32),
+                    rodAxisWorld
                 );
             }
             if (bones.upperBody && bones.leftArm) {
                 const leftTarget = new THREE.Vector3();
-                if (this.landingNetGroup && this.landingNetGroup.visible && this.landingNetGripAnchor) {
+                const usingNet = !!(this.landingNetGroup && this.landingNetGroup.visible && this.landingNetGripAnchor);
+                if (usingNet) {
                     this.landingNetGripAnchor.getWorldPosition(leftTarget);
-                } else if (this.rodButtGripAnchor) {
-                    this.rodButtGripAnchor.getWorldPosition(leftTarget);
+                } else {
+                    leftTarget.copy(rodButtWorld);
                 }
                 this.solveTwoBoneArmIK(
                     bones.leftArm,
                     bones.upperBody,
                     leftTarget,
-                    new THREE.Vector3(0.48, -0.82, -0.25)
+                    new THREE.Vector3(0.52, -0.80, -0.30),
+                    usingNet ? null : rodAxisWorld
                 );
             }
         }
@@ -5587,17 +5634,17 @@ export class FishingGameplay {
                     const t = Math.min(1.0, (this.castElapsed - 2.15) / 1.60);
                     const isHD = !!(this.rigConfig && this.rigConfig.fishingStyle === 'HO_DAU');
                     const visMarks = isHD ? 2.2 : (this.activeCalibration ? this.activeCalibration.visibleMarks : 3);
-                    const finalDist = isHD ? 1.24 : (visMarks >= 8 ? 2.30 : (visMarks >= 5 ? 1.72 : 1.38));
+                    const finalDist = isHD ? 1.18 : (visMarks >= 8 ? 2.15 : (visMarks >= 5 ? 1.62 : 1.30));
                     camDist = THREE.MathUtils.lerp(1.65, finalDist, t);
-                    camHeight = THREE.MathUtils.lerp(0.28, isHD ? 0.21 : (visMarks >= 8 ? 0.39 : 0.25), t);
-                    lookY = THREE.MathUtils.lerp(0.05, isHD ? 0.068 : 0.085, t); // Nâng điểm nhìn để phao dịch xuống dưới nhẹ, thoáng mắt cực dễ nhìn!
+                    camHeight = THREE.MathUtils.lerp(0.28, isHD ? 0.19 : (visMarks >= 8 ? 0.36 : 0.23), t);
+                    lookY = THREE.MathUtils.lerp(0.05, isHD ? 0.062 : 0.082, t);
                 }
             } else {
                 const isHD = !!(this.rigConfig && this.rigConfig.fishingStyle === 'HO_DAU');
                 const visMarks = isHD ? 2.2 : (this.activeCalibration ? this.activeCalibration.visibleMarks : 3);
-                camDist = isHD ? 1.24 : (visMarks >= 8 ? 2.30 : (visMarks >= 5 ? 1.72 : 1.38));
-                camHeight = isHD ? 0.21 : (visMarks >= 8 ? 0.39 : 0.25);
-                lookY = isHD ? 0.068 : 0.085; // Dịch toàn bộ ngọn phao xuống vùng giữa-dưới khung kính cao 392px cho cực kỳ thoáng và dễ soi nhịp!
+                camDist = isHD ? 1.18 : (visMarks >= 8 ? 2.15 : (visMarks >= 5 ? 1.62 : 1.30));
+                camHeight = isHD ? 0.19 : (visMarks >= 8 ? 0.36 : 0.23);
+                lookY = isHD ? 0.062 : 0.082; // Ống ngắm dài dọc 496px giúp thấy trọn tăm phao to rõ ràng từng nửa nấc!
             }
 
             this.pipCamera.position.set(
@@ -5712,12 +5759,12 @@ export class FishingGameplay {
             const fishLat = isFightingNow ? (this.fishLateralX || 0) : 0;
             const jumpY = isFightingNow ? (this.lastJumpArcY || 0) : 0;
 
-            // Đặt Camera chếch sau vai phải trên cao (~2.08m), nhìn bao quát cả Cần Thủ 3D đứng bo cần, cây cần cong chữ C và vệt cá chạy rẽ nước!
+            // Đặt Camera góc nhìn thứ 3 điện ảnh chếch sau vai phải: thấy rõ dáng đứng tấn vững chãi của cần thủ, 2 tay ôm khít cán cần cong chữ C và vệt cá rẽ sóng!
             this.tpvCamPos
                 .copy(this.seatEyePos)
-                .addScaledVector(this.seatForward, -2.42 + vert * 0.14)
-                .addScaledVector(this.seatRight, 1.18 + lean * 0.26);
-            this.tpvCamPos.y = this.seatEyePos.y + 0.84 - vert * 0.06;
+                .addScaledVector(this.seatForward, -2.18 + vert * 0.12)
+                .addScaledVector(this.seatRight, 1.04 + lean * 0.24);
+            this.tpvCamPos.y = this.seatEyePos.y + 0.64 - vert * 0.05;
 
             // Điểm hội tụ ánh nhìn giữa thân cần đang uốn cong và vị trí cá quẫy rẽ nước trước bến
             const lookForwardDist = 2.55 + fishDist * 0.36;
