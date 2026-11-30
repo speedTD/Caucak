@@ -269,35 +269,73 @@ function createEyelidTexture(skinColor) {
     return tex;
 }
 
-// Thân trên liền khối giải phẫu mượt (hông -> eo -> ngực -> cầu vai)
+// Thân trên liền khối khép kín cả đỉnh cổ lẫn vòm đáy hông (KHÔNG có miệng cắt hở hay gờ gấp khúc!)
 function createSculptedTorsoGeometry() {
     const pts = [
-        new THREE.Vector2(0.134, 0.00),
-        new THREE.Vector2(0.158, 0.05),
-        new THREE.Vector2(0.156, 0.14),
-        new THREE.Vector2(0.150, 0.22),
-        new THREE.Vector2(0.166, 0.34),
-        new THREE.Vector2(0.186, 0.47),
-        new THREE.Vector2(0.192, 0.55),
-        new THREE.Vector2(0.160, 0.62),
-        new THREE.Vector2(0.090, 0.66),
-        new THREE.Vector2(0.074, 0.68)
+        new THREE.Vector2(0.000, 0.11), // Đáy khép kín trong lòng chậu hông
+        new THREE.Vector2(0.118, 0.12),
+        new THREE.Vector2(0.153, 0.15), // Vạt áo ôm khít thắt lưng
+        new THREE.Vector2(0.150, 0.23), // Eo thuôn mượt
+        new THREE.Vector2(0.164, 0.34), // Sườn giữa
+        new THREE.Vector2(0.184, 0.46), // Lồng ngực
+        new THREE.Vector2(0.190, 0.54), // Hõm cầu vai tự nhiên (không cần gắn thêm cục u vai!)
+        new THREE.Vector2(0.162, 0.60), // Dốc vai mềm
+        new THREE.Vector2(0.112, 0.64), // Vai trong
+        new THREE.Vector2(0.078, 0.665), // Cổ áo ôm khít chân cổ
+        new THREE.Vector2(0.052, 0.685), // Bo vào trong chân cổ không lộ mép
+        new THREE.Vector2(0.000, 0.685)
     ];
-    const geo = new THREE.LatheGeometry(pts, 28);
-    geo.scale(1.16, 1.0, 0.80);
+    const geo = new THREE.LatheGeometry(pts, 32);
+    geo.scale(1.14, 1.0, 0.78);
     geo.computeVertexNormals();
     return geo;
 }
 
-function createLimbGeometry(topR, midR, botR, length, segs = 16) {
+// Chậu hông quần liền khối đáy vòm cầu tròn mượt (ôm trọn đầu khớp đùi, không bị thò cạnh vuông dưới mông!)
+function createSeamlessPelvisGeometry() {
     const pts = [
-        new THREE.Vector2(botR * 0.88, -length),
-        new THREE.Vector2(botR, -length * 0.92),
-        new THREE.Vector2((botR + midR) * 0.52, -length * 0.62),
-        new THREE.Vector2(midR, -length * 0.34),
-        new THREE.Vector2(topR, -length * 0.08),
-        new THREE.Vector2(topR * 0.90, 0)
+        new THREE.Vector2(0.000, -0.055),
+        new THREE.Vector2(0.072, -0.048),
+        new THREE.Vector2(0.124, -0.022),
+        new THREE.Vector2(0.150, 0.025),
+        new THREE.Vector2(0.155, 0.085),
+        new THREE.Vector2(0.152, 0.145),
+        new THREE.Vector2(0.120, 0.155),
+        new THREE.Vector2(0.000, 0.155)
     ];
+    const geo = new THREE.LatheGeometry(pts, 28);
+    geo.scale(1.14, 1.0, 0.79);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+/**
+ * Ống chi thuôn 2 đầu bán cầu ĐỒNG TÂM KHỚP XOAY (Ball-and-Socket Seamless Tapered Capsule):
+ * - Tâm bán cầu trên nằm ĐÚNG tại y = 0 (bán kính topR).
+ * - Tâm bán cầu dưới nằm ĐÚNG tại y = -length (bán kính botR).
+ * => Khi khớp dưới có topR === botR của khớp trên và đặt tại y = -length, hai mặt cầu trùng khít 100%
+ *    xoay gập mọi góc độ đều tròn mượt tuyệt đối, KHÔNG BAO GIỜ lòi gờ hay cạnh thừa!
+ */
+function createSeamlessLimbCapsule(topR, botR, length, segs = 20, capSteps = 8) {
+    const pts = [];
+    // 1. Bán cầu dưới (từ cực dưới y = -length - botR lên tới y = -length)
+    for (let i = 0; i <= capSteps; i++) {
+        const a = -Math.PI / 2 + (i / capSteps) * (Math.PI / 2); // -90° -> 0°
+        pts.push(new THREE.Vector2(Math.max(0, Math.cos(a) * botR), -length + Math.sin(a) * botR));
+    }
+    // 2. Thân ống thuôn mượt cosine giữa y = -length và y = 0
+    const bodySteps = 6;
+    for (let i = 1; i < bodySteps; i++) {
+        const t = i / bodySteps; // 0 (dưới) -> 1 (trên)
+        const smoothT = 0.5 - 0.5 * Math.cos(t * Math.PI);
+        const r = botR + (topR - botR) * smoothT;
+        pts.push(new THREE.Vector2(r, -length * (1 - t)));
+    }
+    // 3. Bán cầu trên (từ y = 0 lên tới cực trên y = +topR)
+    for (let i = 0; i <= capSteps; i++) {
+        const a = (i / capSteps) * (Math.PI / 2); // 0° -> +90°
+        pts.push(new THREE.Vector2(Math.max(0, Math.cos(a) * topR), Math.sin(a) * topR));
+    }
     const geo = new THREE.LatheGeometry(pts, segs);
     geo.computeVertexNormals();
     return geo;
@@ -421,94 +459,73 @@ export function createRealisticHumanCharacter(options = {}) {
 
     const shadowed = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 
-    // ==================== 1. THÂN TRÊN ====================
+    // ==================== 1. THÂN TRÊN LIỀN KHỐI KHÔNG GỜ THỪA ====================
     const upperBody = new THREE.Group();
 
-    const pelvis = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.154, 0.146, 0.16, 24), pantsMat));
-    pelvis.scale.set(1.16, 1.0, 0.80);
-    pelvis.position.y = 0.075;
+    // Chậu hông đáy vòm cầu tròn mượt (ôm kín khớp háng & đầu đùi)
+    const pelvis = shadowed(new THREE.Mesh(createSeamlessPelvisGeometry(), pantsMat));
+    pelvis.position.y = 0.02;
     upperBody.add(pelvis);
 
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.160, 0.158, 0.036, 24), beltMat);
-    belt.scale.set(1.16, 1.0, 0.81);
+    // Thân áo liền khối khép kín 2 đầu (bỏ hẳn cục shoulderBridge & vòng cổ thừa!)
+    const torsoMesh = shadowed(new THREE.Mesh(createSculptedTorsoGeometry(), shirtMat));
+    torsoMesh.position.y = 0.015;
+    upperBody.add(torsoMesh);
+
+    // Thắt lưng mảnh ôm phẳng sát eo (không phồng lồi quanh bụng)
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.149, 0.0085, 10, 32), beltMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.scale.set(1.14, 0.79, 1.45);
     belt.position.y = 0.158;
     upperBody.add(belt);
 
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.038, 0.018), buckleMat);
-    buckle.position.set(0, 0.158, 0.13);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.026, 0.010), buckleMat);
+    buckle.position.set(0, 0.158, 0.121);
     upperBody.add(buckle);
 
-    const torsoMesh = shadowed(new THREE.Mesh(createSculptedTorsoGeometry(), shirtMat));
-    torsoMesh.position.y = 0.03;
-    upperBody.add(torsoMesh);
-
-    const shoulderBridge = shadowed(new THREE.Mesh(new THREE.CapsuleGeometry(0.074, 0.34, 8, 18), shirtMat));
-    shoulderBridge.rotation.z = Math.PI / 2;
-    shoulderBridge.scale.set(1.0, 1.0, 0.86);
-    shoulderBridge.position.set(0, 0.585, -0.004);
-    upperBody.add(shoulderBridge);
-
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.098, 0.062, 32), shirtMat);
-    collar.position.y = 0.652;
-    upperBody.add(collar);
-
-    const collarRim = new THREE.Mesh(new THREE.TorusGeometry(0.079, 0.008, 10, 32), shirtMat);
-    collarRim.rotation.x = Math.PI / 2;
-    collarRim.position.y = 0.680;
-    upperBody.add(collarRim);
-
-    const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.145, 0.012), zipMat);
-    zipper.position.set(0, 0.568, 0.156);
-    zipper.rotation.x = -0.18;
+    const zipper = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.12, 4, 8), zipMat);
+    zipper.position.set(0, 0.565, 0.146);
+    zipper.rotation.x = -0.16;
     upperBody.add(zipper);
 
     let hipTowelPivot = null;
     if (hasVest) {
-        // Áo ghi-lê câu đài chuyên nghiệp ôm sát cơ lưng chữ V (không dùng ống trụ thô!)
+        // Áo ghi-lê câu đài khép mép bo tròn ôm sát thân áo (0.00 -> thân -> 0.00 nên tuyệt đối không hở gờ trên/dưới!)
         const vestPts = [
-            new THREE.Vector2(0.158, 0.17),
-            new THREE.Vector2(0.154, 0.24),
-            new THREE.Vector2(0.170, 0.35),
-            new THREE.Vector2(0.191, 0.48),
-            new THREE.Vector2(0.196, 0.55),
-            new THREE.Vector2(0.152, 0.61)
+            new THREE.Vector2(0.000, 0.18),
+            new THREE.Vector2(0.146, 0.185),
+            new THREE.Vector2(0.154, 0.21),
+            new THREE.Vector2(0.153, 0.26),
+            new THREE.Vector2(0.168, 0.36),
+            new THREE.Vector2(0.188, 0.48),
+            new THREE.Vector2(0.191, 0.54),
+            new THREE.Vector2(0.158, 0.60),
+            new THREE.Vector2(0.110, 0.625),
+            new THREE.Vector2(0.000, 0.625)
         ];
-        const vestGeo = new THREE.LatheGeometry(vestPts, 28);
-        vestGeo.scale(1.17, 1.0, 0.82);
+        const vestGeo = new THREE.LatheGeometry(vestPts, 32);
+        vestGeo.scale(1.15, 1.0, 0.80);
         vestGeo.computeVertexNormals();
         const vest = shadowed(new THREE.Mesh(vestGeo, vestMat));
-        vest.position.y = 0.03;
+        vest.position.y = 0.015;
         upperBody.add(vest);
 
-        // Dải phản quang ngang bả vai sau lưng + mảng lưới thoáng khí lưng áo ghi-lê (nhìn cực nét ở góc nhìn thứ 3!)
-        const backReflectStrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.012), hatBandMat);
-        backReflectStrip.position.set(0, 0.51, -0.156);
+        // Dải phản quang mỏng ôm sát lưng áo ghi-lê
+        const backReflectStrip = new THREE.Mesh(new THREE.CapsuleGeometry(0.005, 0.20, 4, 8), hatBandMat);
+        backReflectStrip.rotation.z = Math.PI / 2;
+        backReflectStrip.position.set(0, 0.50, -0.150);
         upperBody.add(backReflectStrip);
 
-        const backPatch = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.010), beltMat);
-        backPatch.position.set(0, 0.41, -0.150);
-        upperBody.add(backPatch);
-
-        // Túi hộp trước ngực & bên sườn
-        [-0.084, 0.084].forEach(px => {
-            const pocket = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.088, 0.024), vestMat));
-            pocket.position.set(px, 0.42, 0.148);
-            upperBody.add(pocket);
-        });
-
-        // Bao kìm gỡ cá bên hông phải + Khăn lau mồi màu xanh rủ bên hông trái đung đưa khi bo cá!
-        const pliersHolster = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.11, 0.048), beltMat));
-        pliersHolster.position.set(-0.185, 0.13, 0.02);
-        upperBody.add(pliersHolster);
-
+        // Khăn lau mồi xanh mềm bên hông đung đưa nhẹ khi bo cá
         hipTowelPivot = new THREE.Group();
-        hipTowelPivot.position.set(0.182, 0.155, -0.02);
+        hipTowelPivot.position.set(0.172, 0.158, -0.01);
         const towel = shadowed(new THREE.Mesh(
-            new THREE.BoxGeometry(0.016, 0.19, 0.075),
+            new THREE.CapsuleGeometry(0.012, 0.14, 6, 10),
             new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.85 })
         ));
-        towel.position.y = -0.09;
-        towel.rotation.z = 0.08;
+        towel.scale.set(0.6, 1.0, 2.2);
+        towel.position.y = -0.085;
+        towel.rotation.z = 0.06;
         hipTowelPivot.add(towel);
         upperBody.add(hipTowelPivot);
     }
@@ -517,8 +534,9 @@ export function createRealisticHumanCharacter(options = {}) {
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.675, 0);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.064, 0.12, 18), skinMat);
-    neck.position.set(0, 0.05, 0.004);
+    // Cổ thuôn cắm sâu liền mạch từ trong cổ áo lên trong sọ đầu (không hở khe cổ!)
+    const neck = new THREE.Mesh(createSeamlessLimbCapsule(0.052, 0.058, 0.13, 18, 6), skinMat);
+    neck.position.set(0, 0.095, 0.004);
     headGroup.add(neck);
 
     // Tỉ lệ đầu tùy biến mượt: 1.05 chuẩn người thật khi đứng bo cá góc nhìn thứ 3, 1.18 semi-chibi dễ thương
@@ -720,60 +738,85 @@ export function createRealisticHumanCharacter(options = {}) {
 
     upperBody.add(headGroup);
 
-    // ==================== 3. HAI CÁNH TAY + BÀN TAY TRÒN MỀM ====================
+    // ==================== 3. HAI CÁNH TAY ĐỒNG TÂM KHỚP CẦU TRÒN MƯỢT 100% ====================
+    const solidSleeveShirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.66 });
     const buildArm = (isRight) => {
         const side = isRight ? -1 : 1;
         const shoulderPivot = new THREE.Group();
-        shoulderPivot.position.set(side * 0.222, 0.575, 0);
+        // Tâm khớp vai đặt sâu vừa khít vào dốc vai áo để không nhô bậc vai thừa!
+        shoulderPivot.position.set(side * 0.168, 0.532, 0);
 
-        const shoulder = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.066, 16, 14), shirtMat));
-        shoulderPivot.add(shoulder);
+        const ELBOW_R = 0.040;
+        const WRIST_R = 0.031;
 
-        // Tay áo ngắn bo viền
-        const sleeve = shadowed(new THREE.Mesh(createLimbGeometry(0.060, 0.056, 0.052, 0.13, 18), shirtMat));
-        shoulderPivot.add(sleeve);
-        const sleeveCuff = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.006, 8, 20), hatBandMat);
-        sleeveCuff.rotation.x = Math.PI / 2;
-        sleeveCuff.position.y = -0.128;
-        shoulderPivot.add(sleeveCuff);
+        if (sleeveColor !== null) {
+            // Khi mặc áo chống nắng dài tay (như lúc bo cá): 1 ống tay áo liền mạch từ vai xuống khuỷu!
+            const upperSleeve = shadowed(new THREE.Mesh(
+                createSeamlessLimbCapsule(0.050, ELBOW_R, 0.26, 20, 8),
+                armSleeveMat
+            ));
+            shoulderPivot.add(upperSleeve);
 
-        const upperArm = shadowed(new THREE.Mesh(createLimbGeometry(0.046, 0.044, 0.040, 0.26, 16), sleeveColor ? armSleeveMat : skinMat));
-        shoulderPivot.add(upperArm);
+            // Chỏm tay áo ngắn phủ mượt trên bả vai (dùng màu áo đồng nhất để không đứt vệt sọc ngang)
+            const topCap = shadowed(new THREE.Mesh(
+                createSeamlessLimbCapsule(0.052, 0.046, 0.095, 20, 8),
+                solidSleeveShirtMat
+            ));
+            shoulderPivot.add(topCap);
+        } else {
+            // Tay áo ngắn bo tròn + bắp tay da người đồng tâm không gờ cắt
+            const shortSleeve = shadowed(new THREE.Mesh(
+                createSeamlessLimbCapsule(0.052, 0.045, 0.105, 20, 8),
+                solidSleeveShirtMat
+            ));
+            shoulderPivot.add(shortSleeve);
 
-        const elbowPivot = new THREE.Group();
-        elbowPivot.position.set(0, -0.26, 0);
-        const forearmMat = sleeveColor ? armSleeveMat : skinMat;
-        elbowPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.041, 14, 12), forearmMat));
-
-        const forearm = shadowed(new THREE.Mesh(createLimbGeometry(0.041, 0.039, 0.031, 0.24, 16), forearmMat));
-        elbowPivot.add(forearm);
-
-        if (!isRight) {
-            const watch = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.022, 16), glassesFrameMat);
-            watch.position.y = -0.212;
-            elbowPivot.add(watch);
-            const face = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.006, 14), zipMat);
-            face.rotation.z = Math.PI / 2;
-            face.position.set(0.034, -0.212, 0);
-            elbowPivot.add(face);
+            const bareUpper = shadowed(new THREE.Mesh(
+                createSeamlessLimbCapsule(0.043, ELBOW_R, 0.26, 20, 8),
+                skinMat
+            ));
+            shoulderPivot.add(bareUpper);
         }
 
+        // Khớp khuỷu tay đồng tâm tuyệt đối tại y = -0.26 với cùng bán kính ELBOW_R = 0.040!
+        const elbowPivot = new THREE.Group();
+        elbowPivot.position.set(0, -0.26, 0);
+        const forearmMat = sleeveColor !== null ? armSleeveMat : skinMat;
+
+        const forearm = shadowed(new THREE.Mesh(
+            createSeamlessLimbCapsule(ELBOW_R, WRIST_R, 0.25, 20, 8),
+            forearmMat
+        ));
+        elbowPivot.add(forearm);
+
+        // Dây đeo cổ tay thể thao bo tròn ôm sát (không lồi mặt đồng hồ nhọn ra ngoài!)
+        if (!isRight) {
+            const wristBand = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0055, 8, 20), glassesFrameMat);
+            wristBand.rotation.x = Math.PI / 2;
+            wristBand.position.y = -0.215;
+            elbowPivot.add(wristBand);
+        }
+
+        // Bàn tay đồng tâm tại y = -0.25 (bán cầu cổ tay khớp khít với WRIST_R = 0.031)
         const handGroup = new THREE.Group();
-        handGroup.position.set(0, -0.255, 0);
+        handGroup.position.set(0, -0.25, 0);
 
-        const palm = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 12), gloveMat));
-        palm.scale.set(0.72, 1.05, 0.95);
-        handGroup.add(palm);
+        const wristPalm = shadowed(new THREE.Mesh(
+            createSeamlessLimbCapsule(WRIST_R, 0.028, 0.042, 16, 6),
+            gloveMat
+        ));
+        wristPalm.scale.set(0.82, 1.0, 1.04);
+        handGroup.add(wristPalm);
 
-        const fingers = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), skinMat);
-        fingers.scale.set(0.70, 0.95, 0.92);
-        fingers.position.set(side * -0.010, -0.034, 0.006);
+        const fingers = new THREE.Mesh(new THREE.SphereGeometry(0.030, 16, 12), skinMat);
+        fingers.scale.set(0.76, 0.95, 0.96);
+        fingers.position.set(side * -0.008, -0.052, 0.006);
         handGroup.add(fingers);
 
-        const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.010, 0.026, 4, 8), skinMat);
-        thumb.position.set(side * -0.016, -0.010, 0.030);
-        thumb.rotation.x = 0.52;
-        thumb.rotation.z = side * -0.25;
+        const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.022, 5, 8), skinMat);
+        thumb.position.set(side * -0.014, -0.024, 0.026);
+        thumb.rotation.x = 0.50;
+        thumb.rotation.z = side * -0.22;
         handGroup.add(thumb);
 
         elbowPivot.add(handGroup);
@@ -786,52 +829,53 @@ export function createRealisticHumanCharacter(options = {}) {
     upperBody.add(rightArm.shoulderPivot);
     upperBody.add(leftArm.shoulderPivot);
 
-    // ==================== 4. HAI CHÂN + GIÀY SNEAKER ĐẾ DÀY ====================
+    // ==================== 4. HAI CHÂN ĐỒNG TÂM KHỚP GỐI & CỔ CHÂN MƯỢT 100% ====================
     const buildLeg = (isRight) => {
         const side = isRight ? -1 : 1;
         const hipPivot = new THREE.Group();
-        hipPivot.position.set(side * 0.105, 0.06, 0);
+        hipPivot.position.set(side * 0.102, 0.06, 0);
 
-        hipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.078, 14, 12), pantsMat));
+        const HIP_R = 0.075;
+        const KNEE_R = 0.057;
+        const ANKLE_R = 0.041;
 
-        const thigh = shadowed(new THREE.Mesh(createLimbGeometry(0.080, 0.072, 0.060, 0.42, 16), pantsMat));
+        // Đùi liền khối 2 đầu bán cầu: đầu trên HIP_R nằm lọt trong vòm chậu hông, đầu dưới KNEE_R đồng tâm đầu gối!
+        const thigh = shadowed(new THREE.Mesh(
+            createSeamlessLimbCapsule(HIP_R, KNEE_R, 0.42, 20, 8),
+            pantsMat
+        ));
         hipPivot.add(thigh);
 
+        // Khớp gối đồng tâm tuyệt đối tại y = -0.42 với cùng bán kính KNEE_R = 0.057!
         const kneePivot = new THREE.Group();
         kneePivot.position.set(0, -0.42, 0);
-        kneePivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.060, 14, 12), pantsMat));
 
-        const calf = shadowed(new THREE.Mesh(createLimbGeometry(0.060, 0.056, 0.046, 0.36, 16), pantsMat));
+        const calf = shadowed(new THREE.Mesh(
+            createSeamlessLimbCapsule(KNEE_R, ANKLE_R, 0.37, 20, 8),
+            pantsMat
+        ));
         kneePivot.add(calf);
 
-        // Gấu quần xắn
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.009, 8, 20), pantsMat);
-        cuff.rotation.x = Math.PI / 2;
-        cuff.position.y = -0.352;
-        kneePivot.add(cuff);
-
-        const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.037, 0.05, 14), soleMat);
-        sock.position.y = -0.382;
+        // Tất cổ chân thuôn mượt nối trực tiếp từ ống quần vào cổ giày (bỏ vòng Torus gấu quần lồi thô!)
+        const sock = new THREE.Mesh(
+            createSeamlessLimbCapsule(0.037, 0.036, 0.048, 16, 6),
+            soleMat
+        );
+        sock.position.y = -0.37;
         kneePivot.add(sock);
 
         const shoeGroup = new THREE.Group();
-        shoeGroup.position.set(0, -0.418, 0.046);
+        shoeGroup.position.set(0, -0.418, 0.042);
 
-        const shoeBody = shadowed(new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.12, 8, 16), shoeMat));
+        const shoeBody = shadowed(new THREE.Mesh(new THREE.CapsuleGeometry(0.050, 0.115, 8, 18), shoeMat));
         shoeBody.rotation.x = Math.PI / 2;
-        shoeBody.scale.set(1.05, 1.0, 0.74);
+        shoeBody.scale.set(1.02, 1.0, 0.74);
         shoeGroup.add(shoeBody);
 
-        const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.053, 0.06, 6, 14), accentMat);
-        stripe.rotation.x = Math.PI / 2;
-        stripe.scale.set(1.06, 1.0, 0.3);
-        stripe.position.set(0, 0.004, -0.01);
-        shoeGroup.add(stripe);
-
-        const shoeSole = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.128, 8, 16), soleMat);
+        const shoeSole = new THREE.Mesh(new THREE.CapsuleGeometry(0.053, 0.122, 8, 18), soleMat);
         shoeSole.rotation.x = Math.PI / 2;
-        shoeSole.scale.set(1.06, 1.0, 0.36);
-        shoeSole.position.y = -0.030;
+        shoeSole.scale.set(1.04, 1.0, 0.34);
+        shoeSole.position.y = -0.028;
         shoeGroup.add(shoeSole);
 
         kneePivot.add(shoeGroup);
