@@ -126,6 +126,24 @@ export const BAIT_SHOP_ITEMS = [
         attraction: { carp: 82, bigCarp: 98, grassCarp: 40 },
         waterRatio: 0.65
     },
+    {
+        id: 'giun_que',
+        name: 'Giun Quế Đỏ Săn Đêm',
+        brand: BRANDS.NATURAL_BAIT,
+        category: 'base_bait',
+        subType: 'WORM',
+        flavorType: 'worm_blood',
+        price: 15000,
+        unitLabel: 'hộp',
+        packSizeLabel: '1 hộp',
+        unitStep: 1,
+        volume: '15k / 1 hộp',
+        icon: '🪱',
+        visualColor: '#dc2626',
+        description: 'Giun quế đỏ tươi ngọ nguậy giàu đạm tanh tự nhiên (15.000đ/hộp). Sát thủ chuyên săn Cá Lăng & Nheo Cụ từ 17:30 tối đến đêm, đồng thời rất bén Cá Chép & Rô Phi!',
+        attraction: { carp: 86, bigCarp: 92, grassCarp: 15 },
+        waterRatio: 0.7
+    },
 
     // ==================== 3. HƯƠNG LIỆU PHA CÁM (ĐONG THEO ML) ====================
     {

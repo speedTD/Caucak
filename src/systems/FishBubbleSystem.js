@@ -1342,20 +1342,41 @@ export class FishBubbleSystem {
                     }
                     return 'REJECT';
                 }
-            } else if (fish.speciesKey === 'BLACK_CARP') {
-                // Trắm Đen cũng cực kỳ hiếm ăn Câu Cân (< 1.2%), phải giấu thẻo bằng Hố Đấu / Bán Đấu mới ăn!
-                if (Math.random() > 0.012) {
+            } else if (fish.speciesKey === 'BLACK_CARP' || fish.speciesKey === 'SUBMARINE_BLACK_CARP') {
+                // Trắm Đen & Tàu Ngầm Trắm Đen 25-35kg cực kỳ sợ trục đứng lộ thẻo (Câu Cân), phải giấu thẻo bằng Hố Đấu / Bán Đấu mới ăn!
+                const allowRoll = fish.speciesKey === 'SUBMARINE_BLACK_CARP' ? 0.002 : 0.012;
+                if (Math.random() > allowRoll) {
                     if (fish.mind) {
-                        fish.mind.lastThought = '🐋 Trắm Đen phát hiện trục đứng & lộ thẻo (Câu Cân) — chỉ ăn khi giấu thẻo bằng Hố Đấu / Bán Đấu!';
+                        fish.mind.lastThought = '⚓ Trắm Đen / Tàu Ngầm phát hiện trục đứng lộ thẻo (Câu Cân) — phải chuyển sang Hố Đấu / Bán Đấu giấu thẻo mới chịu nuốt ốc!';
                     }
                     return 'REJECT';
                 }
             }
         }
 
-        // 0.3. GIẤC ĂN THEO KHUNG GIỜ (8-10h & 16-17h mạnh nhất; 11:30-14:30 & sau 19:30 chỉ đè phao, cày ổ không ăn!)
+        // 0.2C. TẬP TÍNH SÁT THỦ SĂN ĐÊM (CÁ LĂNG / NHEO CỤ):
+        // Ban ngày nắng gắt ẩn trong hốc đá rất ít ra ăn; từ 17:30 tối (hoặc trời mưa nước đục) lao ra săn mồi cực hung dữ!
+        const isNightPredatorHour = (this.currentHour >= 17.5 || this.currentHour < 6.5);
+        let nocturnalMul = 1.0;
+        if (fish.speciesKey === 'CATFISH_NIGHT') {
+            if (isNightPredatorHour) {
+                nocturnalMul = 2.35; // Bùng nổ săn mồi ban đêm!
+            } else {
+                const isRainyMurky = this.activeEcologyEvent && this.activeEcologyEvent.id === 'OXYGEN_SHOWER';
+                const dayPass = isRainyMurky ? 0.65 : 0.22;
+                if (Math.random() > dayPass) {
+                    if (fish.mind) {
+                        fish.mind.lastThought = '🌙 Cá Lăng / Nheo Cụ đang ẩn mình trong hốc đá tránh nắng — chờ sau 17:30 chiều tối mới đi săn mồi mạnh!';
+                    }
+                    return 'REJECT';
+                }
+                nocturnalMul = 0.65;
+            }
+        }
+
+        // 0.3. GIẤC ĂN THEO KHUNG GIỜ (8-10h & 16-17h mạnh nhất; 11:30-14:30 & sau 19:30 cá thường lười, RIÊNG Cá Lăng/Nheo săn đêm không bao giờ lười ban đêm!)
         const feedWin = this.getFeedingWindowStatus(this.currentHour);
-        if (feedWin.pressFloatOnly && Math.random() < 0.86) {
+        if (feedWin.pressFloatOnly && !(fish.speciesKey === 'CATFISH_NIGHT' && isNightPredatorHour) && Math.random() < 0.86) {
             if (fish.mind) {
                 fish.mind.lastThought = `😴 Giờ cá lười — chỉ lượn đè phao, cày ổ chứ không chịu ăn mồi!`;
             }
@@ -1467,7 +1488,7 @@ export class FishBubbleSystem {
         const desireScore = (fish.hunger * 0.78 + (1.0 - suspicionPenalty) * 0.62)
             * waterMult * habitMult * affinity * stateFactor * rigFactor * groundFactor * dayFactor
             * (feedWin.eatMul || 1.0) * snailCornRigBonus * collapsedMul * tacticBonus.mult * hoDauDetailMul
-            * (fish.isFresh ? 1.25 : 1.0) * openingMul;
+            * (fish.isFresh ? 1.25 : 1.0) * openingMul * nocturnalMul;
 
         const pCommit = THREE.MathUtils.clamp(desireScore * 0.58, 0.03, 0.95);
         if (Math.random() < pCommit) {

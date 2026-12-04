@@ -3217,6 +3217,15 @@ export class FishingGameplay {
                 scenarios = ['SNAP_HOLD', 'SNAP_HOLD', 'TWO_STEP', 'SUBMERGE', 'SUBMERGE', 'MORTAR', 'LIFT'];
             } else if (key === 'TILAPIA') {
                 scenarios = ['MORTAR', 'MORTAR', 'SNAP_HOLD', 'SNAP_HOLD', 'TWO_STEP'];
+            } else if (key === 'ROHU_MRIGAL') {
+                // Cá Trôi Ấn: Hút nhả cực nhanh -> Bấm đốn sập mạnh dứt khoát!
+                scenarios = ['SNAP_HOLD', 'SNAP_HOLD', 'SNAP_HOLD', 'MORTAR', 'TWO_STEP'];
+            } else if (key === 'CATFISH_NIGHT') {
+                // Cá Lăng / Nheo Cụ: Ngậm chùm giun/mồi tanh rồi kéo rê xiên chìm lút tăm!
+                scenarios = ['SKATE_RUN', 'SKATE_RUN', 'SKATE_RUN', 'SUBMERGE'];
+            } else if (key === 'SUBMARINE_BLACK_CARP') {
+                // Tàu Ngầm Trắm Đen 25-35kg: Đè chìm lừ đừ ngàn cân mất hút xuống đáy sâu!
+                scenarios = ['SUBMERGE', 'SUBMERGE', 'SUBMERGE', 'SNAP_HOLD'];
             } else if (key === 'BLACK_CARP') {
                 scenarios = ['SNAP_HOLD', 'SNAP_HOLD', 'SUBMERGE', 'SUBMERGE', 'TWO_STEP'];
             } else if (key === 'GRASS_CARP') {
@@ -3588,11 +3597,20 @@ export class FishingGameplay {
         const finalWeight = aiFish ? aiFish.weight : fallbackWeight;
         const speciesKey = aiFish && aiFish.speciesKey ? aiFish.speciesKey : inferSpeciesKey(baseName);
         const speciesProfile = SPECIES[speciesKey] || SPECIES.CARP;
-        const speciesIcons = { CARP: '🐟', OLD_CARP: '👑', BLACK_CARP: '🖤', GRASS_CARP: '🌿', TILAPIA: '🐠' };
+        const speciesIcons = {
+            CARP: '🐟',
+            ROHU_MRIGAL: '🧡',
+            OLD_CARP: '👑',
+            BLACK_CARP: '🖤',
+            SUBMARINE_BLACK_CARP: '⚓',
+            GRASS_CARP: '🌿',
+            CATFISH_NIGHT: '🌙',
+            TILAPIA: '🐠'
+        };
 
         // KỊCH BẢN ĐỜI THỰC CÂU ĐÀI VIỆT NAM: "ĐÓNG SỐC LƯỜN CÁ" (22% xác suất móc ngang vây lưng / lườn cá làm cá chạy khỏe gấp rưỡi!)
         const isFoulHooked = Math.random() < 0.22;
-        const basePower = Math.min(1.0, (finalWeight / 12.0) * speciesProfile.fightPowerMul);
+        const basePower = Math.min(1.0, (finalWeight / 14.0) * speciesProfile.fightPowerMul);
 
         const isHoanBoss = this.currentLake && this.currentLake.id === 'lake_hoan_boss';
         const prizeAmount = isHoanBoss ? 500000 : 200000;
@@ -3620,9 +3638,9 @@ export class FishingGameplay {
         this.isNettingAnim = false;
         this.fightElapsedTime = 0;
 
-        // Cá càng to bo càng lâu: Rô phi ~9-12s • Cá 5kg ~25s • Cá 10kg ~42s • Cá HUGO khủng (15-18kg) tối đa đúng 60 giây (1 phút)!
-        this.fightWeightNorm = THREE.MathUtils.clamp((finalWeight - 0.8) / 15.2, 0.0, 1.0);
-        this.expectedRunSeconds = THREE.MathUtils.lerp(7.5, 53.5, Math.pow(this.fightWeightNorm, 0.90));
+        // Cá càng to bo càng lâu: Rô phi ~9-12s • Cá 5kg ~25s • Cá 15kg ~50s • Tàu Ngầm Trắm Đen 25-35kg kịch kim ~65 giây đầm lì đáy sâu!
+        this.fightWeightNorm = THREE.MathUtils.clamp((finalWeight - 0.8) / 24.0, 0.0, 1.15);
+        this.expectedRunSeconds = THREE.MathUtils.lerp(7.5, 58.0, Math.min(1.12, Math.pow(this.fightWeightNorm, 0.85)));
 
         // Chỉ bật màu hướng dẫn cách bo trên các nút cho ĐÚNG 1 LẦN ĐẦU TIÊN người chơi bo cá!
         let doneFirstGuide = false;

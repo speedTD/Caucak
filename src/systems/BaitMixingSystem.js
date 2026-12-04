@@ -22,6 +22,13 @@ export const FISHING_MODES = {
         label: 'Câu Ngô',
         shortTitle: 'Ủ Ngô Ngọt + Nước Xanh chuyên dụng (ml)',
         ruleHint: 'Tỷ lệ hợp lý: 10 bắp Ngô Ngọt pha 5ml–10ml Nước Xanh (0.5–1ml/bắp). Pha nhiều hơn sẽ làm nặng mùi, cá cày chỉ đè phao!'
+    },
+    WORM: {
+        id: 'WORM',
+        icon: '🪱',
+        label: 'Câu Giun Đêm',
+        shortTitle: 'Móc Giun Quế Đỏ + Cám Tanh Săn Cá Lăng / Nheo Cụ',
+        ruleHint: 'Sát thủ săn đêm (17:30–21:00): Bỏ Giun Quế Đỏ (kèm 0.5–1kg Cám Nền Tanh để bóp xả dẫn mùi tanh máu) chuyên dụ Cá Lăng & Nheo Cụ!'
     }
 };
 
@@ -62,6 +69,7 @@ export class BaitMixingSystem {
             const camKg = (b.cam_nen_thom || 0) + (b.cam_nen_tanh || 0) + (b.cam_nen_thom_tanh || 0);
             const snailKg = (b.oc_van || 0) + (b.oc_buou || 0);
             const cornCobs = b.ngo_ngot || 0;
+            const wormBoxes = b.giun_que || 0;
 
             if (mode === 'CAM' && camKg <= 0) {
                 this.currentMix.basinItems = { cam_nen_thom_tanh: 1.0 };
@@ -75,6 +83,10 @@ export class BaitMixingSystem {
                 this.currentMix.basinItems = { ngo_ngot: 10 };
                 this.currentMix.flavors = { hl_nuoc_xanh: 7 };
                 this.currentMix.waterRatio = 0.65;
+            } else if (mode === 'WORM' && wormBoxes <= 0) {
+                this.currentMix.basinItems = { giun_que: 2, cam_nen_tanh: 0.5 };
+                this.currentMix.flavors = {};
+                this.currentMix.waterRatio = 0.75;
             }
         }
     }
@@ -219,7 +231,7 @@ export class BaitMixingSystem {
     }
 
     // Ước tính sát thực tế số lượng viên mồi câu / con ốc móc / lượt ngô móc & nắm xả được vê ra từ chậu mồi
-    static estimateYield(mode, camKg, snailKg, cornCobs, waterRatio = 0.8, firmness = 'MEDIUM') {
+    static estimateYield(mode, camKg, snailKg, cornCobs, waterRatio = 0.8, firmness = 'MEDIUM', wormBoxes = 0) {
         const firmMul = firmness === 'SOFT' ? 0.88 : (firmness === 'HARD' ? 1.14 : 1.0);
         const waterExpand = 0.92 + Math.min(0.26, Math.max(0, (waterRatio - 0.5) * 0.36));
 
@@ -228,7 +240,14 @@ export class BaitMixingSystem {
         let unitHookLabel = 'viên mồi';
         let unitGroundLabel = 'nắm xả';
 
-        if (mode === 'SNAIL') {
+        if (mode === 'WORM') {
+            const rawHook = wormBoxes * 28 + camKg * 12;
+            const rawGround = wormBoxes * 6 + camKg * 14;
+            hookCharges = Math.max(16, Math.min(180, Math.round(rawHook * firmMul)));
+            groundCharges = Math.max(6, Math.min(75, Math.round(rawGround)));
+            unitHookLabel = 'chùm giun móc';
+            unitGroundLabel = 'nắm xả tanh';
+        } else if (mode === 'SNAIL') {
             // 1kg ốc (~140-180 con) lọc con đẹp móc lưỡi được ~52 lượt + ốc đập trộn cám ủ xả ổ ~16 muôi/kg
             const rawHook = snailKg * 52 + camKg * 14;
             const rawGround = snailKg * 12 + camKg * 14 + cornCobs * 1.2;
@@ -276,6 +295,7 @@ export class BaitMixingSystem {
         const camKg = Number(camIds.reduce((s, id) => s + (basin[id] || 0), 0).toFixed(2));
         const snailKg = Number(snailIds.reduce((s, id) => s + (basin[id] || 0), 0).toFixed(2));
         const cornCobs = Math.round(basin.ngo_ngot || 0);
+        const wormBoxes = Math.round(basin.giun_que || 0);
 
         const camFlavorDrops = camFlavorIds.reduce((s, id) => s + (flavors[id] || 0), 0);
         const ruouDrops = flavors.hl_ruou_thuoc_bac || 0;
@@ -327,10 +347,20 @@ export class BaitMixingSystem {
             return {
                 valid: false,
                 fishingMode: mode,
-                camKg, snailKg, cornCobs,
+                camKg, snailKg, cornCobs, wormBoxes,
                 basinEntries,
                 flavorEntries,
                 message: 'Bạn đang chọn [🌽 Câu Ngô]: Hãy bỏ ít nhất 1 bắp Ngô Ngọt vào chậu!'
+            };
+        }
+        if (mode === 'WORM' && wormBoxes <= 0) {
+            return {
+                valid: false,
+                fishingMode: mode,
+                camKg, snailKg, cornCobs, wormBoxes,
+                basinEntries,
+                flavorEntries,
+                message: 'Bạn đang chọn [🪱 Câu Giun Đêm]: Hãy bỏ ít nhất 1 hộp Giun Quế Đỏ vào chậu (mua trong Tiệm Đồ Câu 15k/hộp)!'
             };
         }
 
@@ -455,6 +485,24 @@ export class BaitMixingSystem {
                 ratioBadge = '🌽 NGÔ NGỌT TƯƠI (Chưa pha Nước Xanh)';
                 ratioExplain = `Gợi ý: Đong ${minMl}ml – ${maxMl}ml Nước Xanh cho ${cornCobs} bắp ngô trong chậu (tỷ lệ vàng 5–10ml / 10 bắp)!`;
             }
+        } else if (mode === 'WORM') {
+            normalizedFlavorDose = Number(Math.min(8, totalFlavorRaw).toFixed(1));
+            flavorSummary = camKg > 0
+                ? `${wormBoxes} hộp Giun Quế + ${camKg}kg Cám Tanh dẫn ổ`
+                : `${wormBoxes} hộp Giun Quế Đỏ tươi nguyên chất`;
+            isFlavorOverdose = totalFlavorRaw > 10;
+            if (isFlavorOverdose) {
+                ratioVerdict = 'OVERDOSE';
+                ratioBadge = '🚨 QUÁ NẶNG HƯƠNG LIỆU CHO GIUN TƯƠI!';
+                ratioExplain = 'Giun Quế Đỏ tự thân đã rất tanh nhạy! Đừng đổ quá 10ml hương liệu kẻo át mùi máu giun tự nhiên!';
+            } else {
+                ratioVerdict = 'OPTIMAL';
+                ratioBadge = `✅ CHÙM GIUN QUẾ SĂN ĐÊM (${wormBoxes} hộp${camKg > 0 ? ` + ${camKg}kg cám xả` : ''})`;
+                ratioExplain = '🌙 Mùi tanh tự nhiên của Giun Quế Đỏ đặc biệt bùng nổ từ 17:30 tối đến 21:00 đêm để gọi Cá Lăng & Nheo Cụ rời hốc đá!';
+                totalScore += 12;
+                bigCarpScore += 14;
+                scentRadius += 6;
+            }
         } else {
             // QUY TẮC CÂU CÁM: Dùng Mật Khoai, Tương Sữa Thơm, Lục Hương, Sữa Ngô (4ml–9ml / 1kg cám)
             const camDropsPerKg = camFlavorDrops / Math.max(0.25, camKg);
@@ -542,7 +590,9 @@ export class BaitMixingSystem {
             ? `Chậu Ốc Ủ (${ingredientSummary})`
             : (mode === 'CORN'
                 ? `Chậu Ngô Ủ (${ingredientSummary})`
-                : `Chậu Cám Đài (${ingredientSummary})`);
+                : (mode === 'WORM'
+                    ? `Chậu Giun Săn Đêm (${ingredientSummary})`
+                    : `Chậu Cám Đài (${ingredientSummary})`));
 
         const yieldInfo = BaitMixingSystem.estimateYield(
             mode,
@@ -550,14 +600,17 @@ export class BaitMixingSystem {
             snailKg,
             cornCobs,
             wRatio,
-            this.currentMix.baitFirmness || 'MEDIUM'
+            this.currentMix.baitFirmness || 'MEDIUM',
+            wormBoxes
         );
 
         const targetSpeciesHint = mode === 'SNAIL'
-            ? ' 🎯 Cá ăn mồi Ốc: Trắm Đen, Cá Chép, Chép Củ (Rô Phi & Trắm Cỏ KHÔNG ăn).'
+            ? ' 🎯 Cá ăn mồi Ốc: Trắm Đen, Tàu Ngầm Trắm Đen 25–35kg, Chép, Chép Củ (Rô Phi, Trôi Ấn & Trắm Cỏ KHÔNG ăn).'
             : (mode === 'CORN'
-                ? ' 🎯 Cá ăn mồi Ngô: Trắm Cỏ, Chép Củ, Cá Chép (Trắm Đen KHÔNG ăn).'
-                : ' 🎯 Cá ăn mồi Cám: Cá Chép, Rô Phi, ít Trắm Cỏ (Trắm Đen KHÔNG ăn).');
+                ? ' 🎯 Cá ăn mồi Ngô: Trắm Cỏ, Chép Củ, Cá Chép, Trôi Ấn (Trắm Đen & Cá Lăng KHÔNG ăn).'
+                : (mode === 'WORM'
+                    ? ' 🎯 Cá ăn Giun Quế: Cá Lăng / Nheo Cụ (mạnh nhất 17:30–21:00), Cá Chép, Rô Phi (Trắm Đen & Trắm Cỏ KHÔNG ăn).'
+                    : ' 🎯 Cá ăn mồi Cám: Trôi Ấn, Cá Chép, Rô Phi, ít Trắm Cỏ (Trắm Đen KHÔNG ăn).'));
         ratioExplain = `${ratioExplain}${targetSpeciesHint}`;
 
         return {
@@ -570,6 +623,7 @@ export class BaitMixingSystem {
             camKg,
             snailKg,
             cornCobs,
+            wormBoxes,
             ruouDrops,
             nuocXanhMl,
             camFlavorDrops,
@@ -638,8 +692,9 @@ export class BaitMixingSystem {
             }
         }
 
-        // Xác định chuẩn khẩu vị mồi cho hệ thống AI FishProfiles ('CAM' | 'SNAIL' | 'CORN')
+        // Xác định chuẩn khẩu vị mồi cho hệ thống AI FishProfiles ('CAM' | 'SNAIL' | 'CORN' | 'WORM')
         const baitKinds = [];
+        if (analysis.fishingMode === 'WORM' || (analysis.wormBoxes || 0) > 0) baitKinds.push('WORM');
         if (analysis.fishingMode === 'SNAIL' || analysis.snailKg > 0) baitKinds.push('SNAIL');
         if (analysis.fishingMode === 'CORN' || analysis.cornCobs > 0) baitKinds.push('CORN');
         if (analysis.fishingMode === 'CAM' || (analysis.camKg > 0 && baitKinds.length === 0)) {

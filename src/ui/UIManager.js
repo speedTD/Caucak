@@ -2,7 +2,7 @@ import { soundManager } from '../audio/SoundManager.js';
 import { BRANDS } from '../data/BaitShopData.js';
 import { FISHING_MODES } from '../systems/BaitMixingSystem.js';
 import { LAKES_DATA, assignRandomTerrainsToLakes } from '../data/LakesData.js';
-import { getFishImageUrl } from '../data/FishProfiles.js';
+import { SPECIES, inferSpeciesKey, getFishImageUrl } from '../data/FishProfiles.js';
 import { EQUIPMENT_CATEGORIES, getDefaultEquipmentLevels, getEquippedTier, computeEquipmentBonuses } from '../data/EquipmentUpgradeData.js';
 import { STARTER_RODS, FLOAT_CALIBRATIONS, FISHING_STYLES, LINE_SIZES, MAIN_LINE_PACK_PRICE, LEADER_PACK_PRICE, LEADER_PACK_COUNT, getLineSpec, getCalibrationById, getFishingStyleById, getDefaultRigState, isValidSnailCornCalibration } from '../data/RigSetupData.js';
 import { LAKE_DEEDS, INITIAL_WORLD_MARKET_LISTINGS, getDefaultOwnedLakesState } from '../data/WorldMarketData.js';
@@ -139,6 +139,7 @@ export class UIManager {
                     <button id="btn-open-rig" class="btn-hud btn-rig-hud btn-quick-compact" title="Set Cần • 11 Kiểu Cân Phao • Trục & Thẻo 1.0-10.0">⚙️ <span class="hide-mobile">Trục/Phao</span></button>
                     <button id="btn-open-mix" class="btn-hud btn-quick-compact" title="Pha Mồi (M)">🥣 <span class="hide-mobile">Pha Mồi</span></button>
                     <button id="btn-open-upgrade" class="btn-hud btn-upgrade-hud btn-quick-compact" title="Nâng Cấp Đồ Đài (U)">🎒 <span class="hide-mobile">Đồ Đài</span></button>
+                    <button id="btn-open-pokedex" class="btn-hud btn-quick-compact" style="background:linear-gradient(135deg,#0f172a,#1e3a8a);border-color:#fbbf24;color:#fde68a;" title="Sổ Tay Bách Khoa 8 Loài Cá & Kỷ Lục Cần Thủ">📖 <span class="hide-mobile">Sổ Tay</span></button>
                     <button id="btn-open-dev" class="btn-hud btn-dev-hud btn-quick-compact" title="Nhà Phát Triển: Xem luồng cá đi & trạng thái AI (F9)">🐞 <span class="hide-mobile">DEV</span></button>
                     <button id="btn-toggle-main-menu" class="btn-hud btn-menu-primary" title="Mở Menu Tất Cả Chức Năng">☰ MENU</button>
                 </div>
@@ -771,13 +772,13 @@ export class UIManager {
                 <div class="modal-content records-modal-content">
                     <div class="modal-header">
                         <div class="modal-header-text">
-                            <h2>🏆 SỔ KỶ LỤC & HỒ SƠ CẦN THỦ</h2>
-                            <p class="modal-subtitle">Tiến trình Ví tiền • Túi mồi • Trang bị • Kỷ lục cá được tự động lưu trữ</p>
+                            <h2>📖 SỔ TAY BÁCH KHOA 8 LOÀI CÁ & KỶ LỤC CẦN THỦ</h2>
+                            <p class="modal-subtitle">Khám phá trọn bộ 8 loài cá câu đài Việt Nam • Lưu kỷ lục cá nhân (PB), bài mồi & bí kíp săn hàng</p>
                         </div>
                         <button class="btn-close" id="btn-close-records">&times;</button>
                     </div>
                     <div class="records-summary-grid" id="records-summary-grid"></div>
-                    <div class="records-species-title">🐟 KỶ LỤC CÂN NẶNG THEO TỪNG LOÀI CÁ</div>
+                    <div class="records-species-title" id="pokedex-progress-title">🐟 BỘ SƯU TẬP 8 LOÀI CÁ & KỶ LỤC CÂN NẶNG (PB)</div>
                     <div class="records-species-list" id="records-species-list"></div>
                     <div class="records-footer">
                         <button class="btn-reset-save" id="btn-reset-profile">🗑️ Xóa Dữ Liệu Chơi Lại Từ Đầu</button>
@@ -1487,6 +1488,8 @@ export class UIManager {
 
         const btnMenuRecords = document.getElementById('btn-menu-records');
         if (btnMenuRecords) btnMenuRecords.onclick = () => { this.closeMainMenu(); this.openRecordsModal(); };
+        const btnOpenPokedex = document.getElementById('btn-open-pokedex');
+        if (btnOpenPokedex) btnOpenPokedex.onclick = () => this.openRecordsModal();
         const btnCloseRecords = document.getElementById('btn-close-records');
         if (btnCloseRecords) btnCloseRecords.onclick = () => this.closeRecordsModal();
 
@@ -4361,7 +4364,9 @@ export class UIManager {
             }
         }
 
-        // Ghi nhận Kỷ Lục Sự Nghiệp & Tự Động Lưu Hồ Sơ
+        // Ghi nhận Kỷ Lục Sự Nghiệp + Sổ Tay Bách Khoa 8 Loài Cá (Pokedex) & Tự Động Lưu Hồ Sơ
+        let isNewPersonalBest = false;
+        let isFirstUnlock = false;
         if (this.careerStats) {
             this.careerStats.totalFish += 1;
             this.careerStats.totalWeight = parseFloat((this.careerStats.totalWeight + fish.weight).toFixed(2));
@@ -4374,7 +4379,39 @@ export class UIManager {
             prev.count += 1;
             if (fish.weight > prev.maxWeight) prev.maxWeight = fish.weight;
             this.careerStats.speciesRecords[spKey] = prev;
+
+            // Ghi vào Sổ Tay chuẩn 8 loài (theo speciesKey)
+            if (!this.careerStats.pokedex) this.careerStats.pokedex = {};
+            const codeKey = fish.speciesKey || inferSpeciesKey(fish.name || '');
+            const curBaitName = (this.gameplay && this.gameplay.activeHookBait && this.gameplay.activeHookBait.baseName)
+                ? this.gameplay.activeHookBait.baseName
+                : 'Mồi câu đài';
+            const curLakeName = (this.gameplay && this.gameplay.currentLake && this.gameplay.currentLake.name)
+                ? this.gameplay.currentLake.name
+                : 'Hồ dịch vụ';
+            const pEntry = this.careerStats.pokedex[codeKey] || { count: 0, maxWeight: 0, bestBait: curBaitName, bestLake: curLakeName };
+            isFirstUnlock = pEntry.count === 0;
+            if (fish.weight > (pEntry.maxWeight || 0)) {
+                isNewPersonalBest = true;
+                pEntry.maxWeight = fish.weight;
+                pEntry.bestFishName = fish.name;
+                pEntry.bestBait = curBaitName;
+                pEntry.bestLake = curLakeName;
+            }
+            pEntry.count += 1;
+            this.careerStats.pokedex[codeKey] = pEntry;
+
             this.savePlayerProfile();
+        }
+
+        if (isFirstUnlock || isNewPersonalBest) {
+            const toastTitle = isFirstUnlock
+                ? `📖 MỞ KHÓA SỔ TAY LOÀI MỚI: ${fish.name}!`
+                : `🏆 PHÁ KỶ LỤC CÁ NHÂN MỚI (${fish.weight} kg)!`;
+            const toastDesc = isFirstUnlock
+                ? `Đã ghi danh vào Sổ Tay Cần Thủ với thành tích đầu tiên ${fish.weight}kg!`
+                : `Kỷ lục mới cho dòng [${fish.name}] — vào 📖 Sổ Tay để xem bộ sưu tập!`;
+            this.showScenarioToast(toastTitle, toastDesc, 'GOLD');
         }
 
         // 3. Render ngay lập tức Bảng Xếp Hạng & Rọng cá & Thống kê Cần Thủ
@@ -4772,30 +4809,80 @@ export class UIManager {
     renderRecordsModal() {
         const sumEl = document.getElementById('records-summary-grid');
         const listEl = document.getElementById('records-species-list');
+        const titleEl = document.getElementById('pokedex-progress-title');
         if (!sumEl || !listEl) return;
-        const st = this.careerStats || { totalFish: 0, totalWeight: 0, biggestFish: 0, biggestFishName: '--', rungWins: 0, speciesRecords: {} };
+        const st = this.careerStats || { totalFish: 0, totalWeight: 0, biggestFish: 0, biggestFishName: '--', rungWins: 0, speciesRecords: {}, pokedex: {} };
+
+        // Hỗ trợ tự động đồng bộ kỷ lục cũ từ speciesRecords sang pokedex nếu người chơi đã câu trước bản cập nhật!
+        const pokedex = { ...(st.pokedex || {}) };
+        Object.entries(st.speciesRecords || {}).forEach(([fName, rec]) => {
+            const k = inferSpeciesKey(fName);
+            const cur = pokedex[k] || { count: 0, maxWeight: 0, bestFishName: fName, bestBait: 'Mồi câu đài', bestLake: 'Hồ dịch vụ' };
+            if ((rec.maxWeight || 0) > cur.maxWeight) {
+                cur.maxWeight = rec.maxWeight;
+                cur.bestFishName = fName;
+            }
+            if ((rec.count || 0) > cur.count) cur.count = rec.count;
+            pokedex[k] = cur;
+        });
+
+        const allSpecies = Object.values(SPECIES);
+        const unlockedCount = allSpecies.filter(sp => pokedex[sp.key] && pokedex[sp.key].count > 0).length;
+        if (titleEl) {
+            titleEl.innerHTML = `📖 BỘ SƯU TẬP LOÀI CÁ CÂU ĐÀI: <span style="color:#fbbf24;">${unlockedCount} / ${allSpecies.length}</span> ĐÃ MỞ KHÓA`;
+        }
 
         sumEl.innerHTML = `
+            <div class="rec-stat-card"><span>📖 Sưu Tập Sổ Tay</span><b>${unlockedCount} / ${allSpecies.length} loài</b></div>
             <div class="rec-stat-card"><span>🐟 Tổng Số Cá</span><b>${st.totalFish} con</b></div>
-            <div class="rec-stat-card"><span>⚖️ Tổng Trọng Lượng</span><b>${(st.totalWeight || 0).toFixed(1)} kg</b></div>
-            <div class="rec-stat-card"><span>🏆 Cá Kỷ Lục To Nhất</span><b>${(st.biggestFish || 0).toFixed(1)} kg</b><small>${st.biggestFishName || '--'}</small></div>
-            <div class="rec-stat-card"><span>🔔 Kèo RUNG Đã Húp</span><b>${st.rungWins || 0} lần</b></div>
+            <div class="rec-stat-card"><span>⚖️ Tổng Sản Lượng</span><b>${(st.totalWeight || 0).toFixed(1)} kg</b></div>
+            <div class="rec-stat-card"><span>🏆 Kỷ Lục Lớn Nhất</span><b>${(st.biggestFish || 0).toFixed(1)} kg</b><small>${st.biggestFishName || '--'}</small></div>
         `;
 
-        const entries = Object.entries(st.speciesRecords || {}).sort((a, b) => b[1].maxWeight - a[1].maxWeight);
-        if (entries.length === 0) {
-            listEl.innerHTML = '<div class="dev-empty">Chưa có kỷ lục nào. Hãy ra cần lên cá đầu tiên nhé!</div>';
-        } else {
-            listEl.innerHTML = entries.map(([name, info]) => `
-                <div class="rec-species-row">
-                    <span class="rec-species-left">
-                        <img class="rec-fish-thumb" src="${getFishImageUrl(name, info.maxWeight)}" alt="${name}" />
-                        <b>${name}</b>
-                    </span>
-                    <span>Đã bắt: <b>${info.count}</b> con • Kỷ lục: <b class="rec-max">${info.maxWeight.toFixed(1)} kg</b></span>
+        listEl.innerHTML = `<div class="pokedex-grid">` + allSpecies.map(sp => {
+            const info = pokedex[sp.key];
+            const unlocked = !!(info && info.count > 0);
+            const imgUrl = getFishImageUrl({ speciesKey: sp.key, name: sp.name }, unlocked ? info.maxWeight : sp.maxW);
+            const weightRangeTxt = `${sp.minW} – ${sp.maxW} kg`;
+
+            if (unlocked) {
+                return `
+                    <div class="pokedex-card unlocked">
+                        <div class="pokedex-card-top">
+                            <img class="pokedex-thumb" src="${imgUrl}" alt="${sp.name}" />
+                            <div class="pokedex-head-meta">
+                                <div class="pokedex-name-row">
+                                    <span class="pokedex-sp-name">${sp.icon || '🐟'} ${sp.name}</span>
+                                    <span class="pokedex-tier-badge">${sp.tier || 'Hồ Đài'}</span>
+                                </div>
+                                <div class="pokedex-pb-line">
+                                    🏆 Kỷ lục PB: <b>${info.maxWeight.toFixed(2)} kg</b> • Đã câu: <b>${info.count}</b> con
+                                </div>
+                                <div class="pokedex-sub-meta">📍 ${info.bestLake || 'Hồ dịch vụ'} • 🥣 ${info.bestBait || 'Mồi câu đài'}</div>
+                            </div>
+                        </div>
+                        <div class="pokedex-desc">${sp.pokedexDesc || ''}</div>
+                        <div class="pokedex-hint">💡 <b>Bí kíp săn:</b> ${sp.pokedexHint || ''}</div>
+                    </div>
+                `;
+            }
+            return `
+                <div class="pokedex-card locked">
+                    <div class="pokedex-card-top">
+                        <img class="pokedex-thumb silhouette" src="${imgUrl}" alt="Chưa mở khóa" />
+                        <div class="pokedex-head-meta">
+                            <div class="pokedex-name-row">
+                                <span class="pokedex-sp-name">🔒 ${sp.name} (Chưa câu được)</span>
+                                <span class="pokedex-tier-badge locked-badge">${sp.tier || 'Bí Ẩn'}</span>
+                            </div>
+                            <div class="pokedex-pb-line muted">⚖️ Cỡ cá tự nhiên: <b>${weightRangeTxt}</b></div>
+                        </div>
+                    </div>
+                    <div class="pokedex-desc">${sp.pokedexDesc || ''}</div>
+                    <div class="pokedex-hint">🎯 <b>Cách mở khóa:</b> ${sp.pokedexHint || ''}</div>
                 </div>
-            `).join('');
-        }
+            `;
+        }).join('') + `</div>`;
     }
 
     setLakeName(name) {

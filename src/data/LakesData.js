@@ -22,7 +22,9 @@ export const LAKES_DATA = [
         difficulty: 'Chuyên Gia (Nước rất sâu 3.8m, cá to ăn tinh tế)',
         features: 'Rãnh đáy sâu 3.8m, hàng bạch đàn cổ thụ soi bóng, cầu gỗ lim kiên cố, gió mát Chương Mỹ',
         fishSpecies: [
+            { name: 'Tàu Ngầm Trắm Đen Đại Yên', weightRange: [22.0, 34.0], rarity: 'Huyền Thoại', icon: '⚓', color: '#020617' },
             { name: 'Cụ Trắm Đen Đại Yên', weightRange: [8.0, 18.5], rarity: 'Cực Hiếm', icon: '🖤', color: '#1e293b' },
+            { name: 'Cá Lăng Đuôi Đỏ Săn Đêm', weightRange: [5.0, 16.5], rarity: 'Săn Đêm', icon: '🌙', color: '#475569' },
             { name: 'Cá Chép Sông Gù Lưng', weightRange: [4.0, 11.0], rarity: 'Hiếm', icon: '🐟', color: '#f59e0b' },
             { name: 'Cá Trắm Cỏ Củ', weightRange: [4.5, 12.5], rarity: 'Hiếm', icon: '🌿', color: '#65a30d' },
             { name: 'Cá Rô Phi Bàn Tay', weightRange: [1.2, 2.8], rarity: 'Phổ Biến', icon: '🐠', color: '#0284c7' }
@@ -59,10 +61,10 @@ export const LAKES_DATA = [
         difficulty: 'Trung Bình (Tốc độ cá ăn cao, phao giã gạo liên tục)',
         features: 'Cầu gỗ thẳng tắp, ô che thể thao rực rỡ, bến phẳng lỳ, cá rô phi củ và chép đỏ dày đặc',
         fishSpecies: [
+            { name: 'Cá Trôi Ấn Vây Đỏ', weightRange: [2.6, 8.8], rarity: 'Khỏe & Nhanh', icon: '🧡', color: '#ea580c' },
             { name: 'Cá Rô Phi Củ Duy Nguyên', weightRange: [1.5, 3.8], rarity: 'Phổ Biến', icon: '🐠', color: '#0ea5e9' },
             { name: 'Cá Chép Đỏ May Mắn', weightRange: [2.0, 5.2], rarity: 'Đặc Biệt', icon: '🏮', color: '#ef4444' },
-            { name: 'Cá Chép Vàng Óng', weightRange: [1.8, 5.5], rarity: 'Phổ Biến', icon: '✨', color: '#facc15' },
-            { name: 'Cá Diếc Hoa Đài Loan', weightRange: [0.6, 1.4], rarity: 'Nhiều', icon: '🐟', color: '#94a3b8' }
+            { name: 'Cá Chép Vàng Óng', weightRange: [1.8, 5.5], rarity: 'Phổ Biến', icon: '✨', color: '#facc15' }
         ],
         owner: {
             name: 'Anh Duy Nguyên',
@@ -97,6 +99,7 @@ export const LAKES_DATA = [
         features: 'Bờ kè cỏ nhật xanh mượt, giàn hoa giấy rực rỡ, chòi câu sinh thái lợp ngói mát lạnh',
         fishSpecies: [
             { name: 'Cá Chép Giòn Bảo Minh', weightRange: [2.5, 6.8], rarity: 'Hiếm', icon: '🐡', color: '#f97316' },
+            { name: 'Cá Trôi Ấn Củ Bảo Minh', weightRange: [3.2, 9.8], rarity: 'Hiếm', icon: '🧡', color: '#ea580c' },
             { name: 'Cá Chép Củ Ta Vàng Óng', weightRange: [3.5, 9.5], rarity: 'Hiếm', icon: '🐟', color: '#eab308' },
             { name: 'Cá Trắm Cỏ Đầm', weightRange: [3.0, 8.5], rarity: 'Phổ Biến', icon: '🌿', color: '#84cc16' }
         ],
@@ -132,7 +135,9 @@ export const LAKES_DATA = [
         difficulty: 'Khó (Đầm rộng bao la, nước sâu 4.2m cần ghì cá dẻo tay)',
         features: 'Đầm sen thơm ngát ven bờ, rặng tre ken dày, bãi cỏ hoang sơ, sóng nước mênh mông',
         fishSpecies: [
-            { name: 'Trắm Đen Quái Vật Thụy Hương', weightRange: [9.0, 21.0], rarity: 'Huyền Thoại', icon: '👑', color: '#0f172a' },
+            { name: 'Tàu Ngầm Trắm Đen Thụy Hương', weightRange: [23.0, 35.0], rarity: 'Huyền Thoại', icon: '⚓', color: '#020617' },
+            { name: 'Cá Nheo Cụ Đầm Sen (Săn Đêm)', weightRange: [5.5, 19.5], rarity: 'Săn Đêm', icon: '🌙', color: '#334155' },
+            { name: 'Cụ Trắm Đen Thụy Hương', weightRange: [9.0, 18.5], rarity: 'Cực Hiếm', icon: '👑', color: '#0f172a' },
             { name: 'Cá Trắm Cỏ Đầm Cụ', weightRange: [5.0, 14.0], rarity: 'Hiếm', icon: '🌿', color: '#4d7c0f' },
             { name: 'Cá Chép Sông Hoang Dã', weightRange: [3.0, 8.5], rarity: 'Phổ Biến', icon: '🐟', color: '#ca8a04' }
         ],
@@ -206,7 +211,9 @@ export const LAKES_DATA = [
         difficulty: 'VIP Khai Trương (Mật độ cá cực dày, cá Boss đeo khuyên vàng 500k)',
         features: 'Cờ hoa khai trương rực rỡ, bến câu kè đá hoa cương, cọc tiêu giải thưởng VIP, đèn cao áp ban đêm',
         fishSpecies: [
+            { name: 'Tàu Ngầm Trắm Đen Hoàn Boss', weightRange: [24.0, 35.0], rarity: 'Huyền Thoại', icon: '⚓', color: '#020617' },
             { name: 'Chép Boss Đeo Khuyên Vàng (+500k Thưởng)', weightRange: [8.0, 18.0], rarity: 'Huyền Thoại', icon: '🏆', color: '#ff0055' },
+            { name: 'Cá Lăng Chúa Săn Đêm', weightRange: [6.0, 18.5], rarity: 'Săn Đêm', icon: '🌙', color: '#475569' },
             { name: 'Cá Trắm Đen Cụ Hoàn Boss', weightRange: [7.0, 16.5], rarity: 'Cực Hiếm', icon: '🖤', color: '#18181b' },
             { name: 'Cá Chép Cụ Đầm Cát', weightRange: [4.5, 11.5], rarity: 'Hiếm', icon: '🐟', color: '#cca010' }
         ],

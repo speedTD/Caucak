@@ -55,15 +55,48 @@ function getSpeciesTextures(speciesKey) {
         ctx.fillRect(0, H * 0.62, W, H * 0.38);
     }
 
+    // Da trơn bóng nhớt có vân cẩm thạch ngụy trang đáy bùn đặc trưng riêng của Cá Lăng / Nheo Cụ (KHÔNG CÓ VẢY!)
+    if (speciesKey === 'CATFISH_NIGHT') {
+        for (let m = 0; m < 42; m++) {
+            const mx = ((m * 97) % W);
+            const my = H * 0.15 + ((m * 131) % Math.floor(H * 0.78));
+            const mr = 14 + (m % 5) * 7;
+            const mg = ctx.createRadialGradient(mx, my, 2, mx, my, mr);
+            mg.addColorStop(0, 'rgba(15,23,42,0.28)');
+            mg.addColorStop(1, 'rgba(15,23,42,0)');
+            ctx.fillStyle = mg;
+            ctx.beginPath();
+            ctx.arc(mx, my, mr, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        [0.0, 0.5, 1.0].forEach((uLine) => {
+            const lx = uLine * W;
+            ctx.strokeStyle = 'rgba(226,232,240,0.42)';
+            ctx.lineWidth = 2.0;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(lx, H * 0.20);
+            ctx.lineTo(lx, H * 0.94);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        });
+        const map = new THREE.CanvasTexture(c);
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.ClampToEdgeWrapping;
+        const bumpMap = new THREE.CanvasTexture(bc);
+        speciesTexCache[speciesKey] = { map, bumpMap };
+        return speciesTexCache[speciesKey];
+    }
+
     // Vùng đầu cá (V < 0.19) da trơn bóng không có vảy, chỉ từ sau nắp mang (V >= 0.19) mới xếp vảy lợp ngói!
     const headEndV = 0.185;
-    const rows = speciesKey === 'OLD_CARP' ? 22 : (speciesKey === 'BLACK_CARP' ? 24 : (speciesKey === 'TILAPIA' ? 20 : 26));
-    const cols = speciesKey === 'OLD_CARP' ? 14 : (speciesKey === 'TILAPIA' ? 14 : 16);
+    const rows = speciesKey === 'OLD_CARP' ? 22 : (speciesKey === 'SUBMARINE_BLACK_CARP' ? 22 : (speciesKey === 'BLACK_CARP' ? 24 : (speciesKey === 'ROHU_MRIGAL' ? 30 : (speciesKey === 'TILAPIA' ? 20 : 26))));
+    const cols = speciesKey === 'OLD_CARP' ? 14 : (speciesKey === 'ROHU_MRIGAL' ? 18 : (speciesKey === 'TILAPIA' ? 14 : 16));
 
-    const rimAlpha = speciesKey === 'GRASS_CARP' ? 0.48 : (speciesKey === 'BLACK_CARP' ? 0.52 : (speciesKey === 'OLD_CARP' ? 0.44 : 0.36));
-    const rimRgb = speciesKey === 'BLACK_CARP'
-        ? '10,16,24'
-        : (speciesKey === 'GRASS_CARP' ? '42,52,20' : (speciesKey === 'TILAPIA' ? '38,48,54' : '68,42,12'));
+    const rimAlpha = speciesKey === 'SUBMARINE_BLACK_CARP' ? 0.62 : (speciesKey === 'GRASS_CARP' ? 0.48 : (speciesKey === 'BLACK_CARP' ? 0.52 : (speciesKey === 'OLD_CARP' ? 0.44 : 0.36)));
+    const rimRgb = (speciesKey === 'BLACK_CARP' || speciesKey === 'SUBMARINE_BLACK_CARP')
+        ? '8,14,24'
+        : (speciesKey === 'ROHU_MRIGAL' ? '56,72,82' : (speciesKey === 'GRASS_CARP' ? '42,52,20' : (speciesKey === 'TILAPIA' ? '38,48,54' : '68,42,12')));
 
     const colStep = W / cols;
     const rowStartPx = H * headEndV;
@@ -150,6 +183,9 @@ function getFinRayTexture(speciesKey) {
     if (speciesKey === 'TILAPIA') {
         grad.addColorStop(0.92, 'rgba(239,68,68,0.85)'); // Viền hồng đỏ đặc trưng trên vây Rô Phi Cụ
         grad.addColorStop(1, 'rgba(220,38,38,0.65)');
+    } else if (speciesKey === 'ROHU_MRIGAL') {
+        grad.addColorStop(0.75, 'rgba(251,146,60,0.90)'); // Bộ vây cam đỏ tươi rực rỡ của Cá Trôi Ấn!
+        grad.addColorStop(1, 'rgba(220,38,38,0.82)');
     } else if (speciesKey === 'CARP' || speciesKey === 'OLD_CARP') {
         grad.addColorStop(0.9, 'rgba(217,119,6,0.82)');
         grad.addColorStop(1, 'rgba(120,53,15,0.68)');
@@ -223,6 +259,33 @@ function profile(t, shape, isOldCarp = false) {
             top: 0.182 * e * (1 + 0.16 * arch),
             bot: 0.166 * e * (1 + 0.10 * arch),
             half: 0.058 * e
+        };
+    }
+    if (shape === 'rohu') {
+        // Cá Trôi Ấn: Thân thoi dài khí động học thanh thoát, đầu nhỏ thuôn nhọn
+        const sleek = Math.exp(-Math.pow((t - 0.34) / 0.24, 2));
+        return {
+            top: 0.136 * e * (1 + 0.14 * sleek),
+            bot: 0.122 * e * (1 + 0.08 * sleek),
+            half: 0.086 * e
+        };
+    }
+    if (shape === 'catfish') {
+        // Cá Lăng / Nheo Cụ: Đầu bè ngang dẹt xuống (t ~ 0.14), thân sau thuôn dài dẻo dai như lươn/nheo
+        const flatHead = Math.exp(-Math.pow((t - 0.14) / 0.13, 2));
+        return {
+            top: 0.104 * e * (1 - 0.24 * flatHead),
+            bot: 0.092 * e * (1 - 0.18 * flatHead),
+            half: 0.096 * e * (1 + 0.48 * flatHead)
+        };
+    }
+    if (shape === 'submarine') {
+        // Tàu Ngầm Trắm Đen 25-35kg: Thân ngư lôi khổng lồ dày cơ bắp cuồn cuộn
+        const powerBulk = Math.exp(-Math.pow((t - 0.34) / 0.26, 2));
+        return {
+            top: 0.144 * e * (1 + 0.14 * powerBulk),
+            bot: 0.132 * e * (1 + 0.12 * powerBulk),
+            half: 0.118 * e * (1 + 0.08 * powerBulk)
         };
     }
     if (shape === 'black') {
@@ -386,7 +449,7 @@ export function buildRealisticFish(speciesKey, weight = 5, opts = {}) {
     const isOldCarp = sp.key === 'OLD_CARP';
     const v = sp.visual;
     const root = new THREE.Group();
-    const scaleF = THREE.MathUtils.clamp(0.7 + (weight / 16.0) * 0.55, 0.6, 1.55);
+    const scaleF = THREE.MathUtils.clamp(0.7 + (weight / 16.0) * 0.55, 0.6, 1.88);
     const len = v.len;
     const shape = v.shape;
 
@@ -630,40 +693,77 @@ export function buildRealisticFish(speciesKey, weight = 5, opts = {}) {
     });
 
     const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0085, 8, 16), lipMat);
-    mouthRing.scale.set(1.22, 0.78, 1.15);
+    mouthRing.scale.set(shape === 'catfish' ? 2.05 : 1.22, shape === 'catfish' ? 0.52 : 0.78, 1.15);
     mouthRing.position.set(0, -profile(0.025, shape, isOldCarp).bot * 0.26, len * 0.5 - 0.004);
     mouthRing.rotation.x = 0.22;
     root.add(mouthRing);
 
+    // Vây mỡ (Adipose Fin) đặc trưng sinh học phía sau lưng của Cá Lăng / Nheo Cụ
+    if (shape === 'catfish') {
+        const adipose = new THREE.Mesh(
+            new THREE.SphereGeometry(0.036, 12, 10),
+            new THREE.MeshPhysicalMaterial({ color: v.dorsal, roughness: 0.22, clearcoat: 1.0 })
+        );
+        adipose.scale.set(0.24, 0.65, 1.55);
+        adipose.position.set(0, topAt(0.74) + 0.012, zAt(0.74));
+        adipose.rotation.x = -0.22;
+        root.add(adipose);
+    }
+
     if (v.barbels) {
+        const isCatfish = shape === 'catfish';
         const barbelMat = new THREE.MeshStandardMaterial({
-            color: isOldCarp ? 0xb45309 : 0xd4a359,
-            roughness: 0.45
+            color: isCatfish ? 0x334155 : (isOldCarp ? 0xb45309 : 0xd4a359),
+            roughness: isCatfish ? 0.28 : 0.45
         });
         [-1, 1].forEach((side) => {
-            // Đôi râu ngắn phía trên mép
-            const shortB = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0012, 0.042, 6), barbelMat);
-            shortB.position.set(side * 0.026, -0.018, len * 0.5 - 0.004);
-            shortB.rotation.z = side * 0.75;
-            shortB.rotation.x = 0.45;
-            root.add(shortB);
+            if (isCatfish) {
+                // 2 Đôi râu dài quét đáy đặc trưng của Cá Lăng / Nheo Cụ (dài vươn ra hai bên mép!)
+                const longWhisker = new THREE.Group();
+                longWhisker.position.set(side * 0.048, -0.010, len * 0.5 - 0.018);
+                const w1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0024, 0.14, 6), barbelMat);
+                w1.position.set(side * 0.055, -0.018, -0.025);
+                w1.rotation.z = side * 1.18;
+                w1.rotation.y = -side * 0.35;
+                longWhisker.add(w1);
 
-            // Đôi râu dài khóe miệng uốn 2 đốt tự nhiên
-            const longRoot = new THREE.Group();
-            longRoot.position.set(side * 0.032, -0.028, len * 0.5 - 0.012);
-            const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0024, 0.048, 6), barbelMat);
-            seg1.position.set(side * 0.016, -0.016, 0.006);
-            seg1.rotation.z = side * 0.82;
-            seg1.rotation.x = 0.35;
-            longRoot.add(seg1);
+                const w2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0008, 0.13, 6), barbelMat);
+                w2.position.set(side * 0.145, -0.048, -0.068);
+                w2.rotation.z = side * 0.92;
+                w2.rotation.x = -0.35;
+                longWhisker.add(w2);
+                root.add(longWhisker);
 
-            const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0009, 0.046, 6), barbelMat);
-            seg2.position.set(side * 0.036, -0.038, -0.004);
-            seg2.rotation.z = side * 0.42;
-            seg2.rotation.x = -0.25;
-            longRoot.add(seg2);
+                const chinWhisker = new THREE.Mesh(new THREE.CylinderGeometry(0.0030, 0.0010, 0.11, 6), barbelMat);
+                chinWhisker.position.set(side * 0.036, -0.046, len * 0.5 - 0.028);
+                chinWhisker.rotation.z = side * 0.55;
+                chinWhisker.rotation.x = -0.32;
+                root.add(chinWhisker);
+            } else {
+                // Đôi râu ngắn phía trên mép họ Cá Chép / Trôi
+                const shortB = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0012, 0.042, 6), barbelMat);
+                shortB.position.set(side * 0.026, -0.018, len * 0.5 - 0.004);
+                shortB.rotation.z = side * 0.75;
+                shortB.rotation.x = 0.45;
+                root.add(shortB);
 
-            root.add(longRoot);
+                // Đôi râu dài khóe miệng uốn 2 đốt tự nhiên
+                const longRoot = new THREE.Group();
+                longRoot.position.set(side * 0.032, -0.028, len * 0.5 - 0.012);
+                const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0024, 0.048, 6), barbelMat);
+                seg1.position.set(side * 0.016, -0.016, 0.006);
+                seg1.rotation.z = side * 0.82;
+                seg1.rotation.x = 0.35;
+                longRoot.add(seg1);
+
+                const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0009, 0.046, 6), barbelMat);
+                seg2.position.set(side * 0.036, -0.038, -0.004);
+                seg2.rotation.z = side * 0.42;
+                seg2.rotation.x = -0.25;
+                longRoot.add(seg2);
+
+                root.add(longRoot);
+            }
         });
     }
 
