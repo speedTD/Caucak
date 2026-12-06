@@ -131,6 +131,7 @@ export class UIManager {
                     <span class="money-tag">💰 <b id="ui-money">1,500,000</b>đ</span>
                     <span class="lake-tag">📍 <b id="ui-lake-name">Hồ Củ Gấu</b></span>
                     <span class="clock-tag" id="ui-lake-clock">🕒 05:55</span>
+                    <span class="clock-tag" id="ui-wind-tag" title="Gió Đông Bắc thực tế • Phím V: Dìm đọt cần chống gió">🌬️ --</span>
                     <span class="ticket-tag" id="ui-ticket-status">🎫 Chờ cổng</span>
                     <span class="stat-tag" id="ui-angler-stats">🪣 <b id="ui-stat-count">0</b> (<b id="ui-stat-weight">0.0</b>kg)<span class="hide-mobile"> • 🏆 <b id="ui-stat-biggest">0.0</b>kg</span></span>
                 </div>
@@ -458,6 +459,7 @@ export class UIManager {
                     <button class="btn-action-main btn-cast" id="btn-act-cast">🎣 VUNG CẦN RA Ổ CÂU</button>
                     <button class="btn-action-sub btn-twitch" id="btn-act-twitch" title="Nhấc nhử đọt cần Kích Mồi (30% cá ăn sau 5s, bấm giữ 2-3 vạch 3-5s • 5-15 lần/ca 5h)">🎯 KÍCH MỒI (K)</button>
                     <button class="btn-action-sub btn-ground" id="btn-act-ground">🥣 XẢ Ổ (F)</button>
+                    <button class="btn-action-sub btn-dip" id="btn-act-dip" title="Dìm đọt cần ngập 15-20cm dưới mặt nước chống gió Đông Bắc tạt dây trôi phao (Phím V)">🌊 DÌM ĐỌT (V)</button>
                     <button class="btn-action-sub btn-rodlen" id="btn-act-rodlen" title="Đổi tầm cần xa/gần (3.6m ven bờ -> 7.2m rãnh sâu)">📏 Tầm: 5.4m</button>
                     <button class="btn-action-sub btn-umbrella" id="btn-act-umbrella" title="Bật / Nghiêng 45° chắn nắng xiên / Gập Ô Câu Đài (Phím O)">⛱️ Ô: Mở</button>
                     <button class="btn-action-sub btn-zoom" id="btn-act-zoom">🎯 ZOOM (Z)</button>
@@ -1490,6 +1492,17 @@ export class UIManager {
         if (btnMenuRecords) btnMenuRecords.onclick = () => { this.closeMainMenu(); this.openRecordsModal(); };
         const btnOpenPokedex = document.getElementById('btn-open-pokedex');
         if (btnOpenPokedex) btnOpenPokedex.onclick = () => this.openRecordsModal();
+        const btnActDip = document.getElementById('btn-act-dip');
+        if (btnActDip) {
+            btnActDip.onclick = () => {
+                if (!this.gameplay) return;
+                this.gameplay.rodTipDipped = !this.gameplay.rodTipDipped;
+                soundManager.playClick();
+                this.showPrompt(this.gameplay.rodTipDipped
+                    ? '🌊 Đã DÌM ĐỌT CẦN ngập 15–20cm dưới mặt nước — chặn 85% lực gió tạt dây, giữ phao đứng vững tại ổ!'
+                    : '🎣 Đã nhấc đọt cần lên vị trí gác cần bình thường.');
+            };
+        }
         const btnCloseRecords = document.getElementById('btn-close-records');
         if (btnCloseRecords) btnCloseRecords.onclick = () => this.closeRecordsModal();
 
@@ -5496,6 +5509,30 @@ export class UIManager {
 
             const clockEl = document.getElementById('ui-lake-clock');
             if (clockEl) clockEl.innerText = `🕒 Ngày ${this.lakeOps.day} • ${this.lakeOps.timeText}`;
+
+            const windEl = document.getElementById('ui-wind-tag');
+            if (windEl && this.environment) {
+                const wMps = (this.environment.windSpeedMps || 0).toFixed(1);
+                const wLbl = this.environment.windLabel || 'Gió nhẹ';
+                const mistSuffix = (this.environment.morningMistFactor || 0) > 0.25 ? ' • 🌫️ Sương mai' : '';
+                const stormSuffix = this.environment.weather === 'RAINY' ? ' • ⚡ Giông' : '';
+                windEl.innerText = `🌬️ ${wLbl} (${wMps}m/s)${mistSuffix}${stormSuffix}`;
+            }
+
+            const dipBtn = document.getElementById('btn-act-dip');
+            if (dipBtn && this.gameplay) {
+                if (this.gameplay.rodTipDipped) {
+                    dipBtn.innerText = '🌊 ĐANG DÌM (V)';
+                    dipBtn.style.background = 'linear-gradient(135deg, #0284c7, #0369a1)';
+                    dipBtn.style.borderColor = '#38bdf8';
+                    dipBtn.style.color = '#fff';
+                } else {
+                    dipBtn.innerText = '🌊 DÌM ĐỌT (V)';
+                    dipBtn.style.background = '';
+                    dipBtn.style.borderColor = '';
+                    dipBtn.style.color = '';
+                }
+            }
 
             const ticketEl = document.getElementById('ui-ticket-status');
             if (ticketEl) {

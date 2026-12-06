@@ -219,6 +219,19 @@ class GameApp {
                 }
             }
 
+            if (e.code === 'KeyV') {
+                if (
+                    this.gameplay.state === FISHING_STATES.FLOAT_WAIT ||
+                    this.gameplay.state === FISHING_STATES.SEATED ||
+                    this.gameplay.state === FISHING_STATES.CASTING
+                ) {
+                    this.gameplay.rodTipDipped = !this.gameplay.rodTipDipped;
+                    this.ui.showPrompt(this.gameplay.rodTipDipped
+                        ? '🌊 Đã DÌM ĐỌT CẦN ngập 15–20cm dưới mặt nước — dây trục không còn bị gió tạt, phao đứng vững tại ổ!'
+                        : '🎣 Đã nhấc đọt cần lên vị trí gác cần bình thường.');
+                }
+            }
+
             if (e.code === 'KeyX' && this.gameplay.state === FISHING_STATES.FIGHTING) {
                 const res = this.gameplay.triggerSafetyLeash();
                 if (res && res.message) this.ui.showPrompt(res.message);
@@ -348,6 +361,10 @@ class GameApp {
                         hiddenFoams.push(m);
                     }
                 }
+            }
+            if (this.environment && this.environment.morningMistGroup && this.environment.morningMistGroup.visible) {
+                this.environment.morningMistGroup.visible = false;
+                hiddenFoams.push(this.environment.morningMistGroup);
             }
             if (this.gameplay && Array.isArray(this.gameplay.waterSprayDrops)) {
                 for (let i = 0; i < this.gameplay.waterSprayDrops.length; i++) {

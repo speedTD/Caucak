@@ -1297,6 +1297,11 @@ export class FishingGameplay {
         } else if (this.state === FISHING_STATES.BITING && this.biteType === BITE_TYPES.ROD_PULL) {
             targetPitch = -79;
             targetBendDown = 0.42;
+        } else if (this.rodTipDipped && (this.state === FISHING_STATES.FLOAT_WAIT || this.state === FISHING_STATES.BITING)) {
+            // DÌM ĐỌT CẦN CHỐNG GIÓ: hạ sâu đọt cần ngập dưới mặt nước để dây trục không bị gió tạt
+            targetPitch = -84;
+            targetYaw = 6;
+            targetBendDown = 0.05;
         } else if (this.state === FISHING_STATES.FIGHTING && this.hookedFish) {
             // Khi bo cá: Thân cần nghiêng đảo Trái/Phải thực sự theo tay người chơi (playerRodLean)
             // trong khi đọt cần bị cá kéo cong về phía cá (fishPullDir) + rung bần bật khi cá lắc đầu!
@@ -5370,20 +5375,44 @@ export class FishingGameplay {
             // bình thường phao câu đài / hố đấu đã dìm cước sẽ đứng thẳng tắp, mặt nước chỉ thở cực êm (~1mm) để nhìn rõ từng nhịp chép bấm!
             const markHWait = this.currentMarkHeight || 0.032;
             const bareHookRise = this.isBareHook ? (markHWait * 1.15) : (1.0 - this.hookBaitIntegrity) * (markHWait * 0.35);
-            const waveY = Math.sin(this.floatBobAngle * 0.75) * 0.0011;
+
+            // GIÓ ĐÔNG BẮC THỔI TẠT DÂY TRỤC LÀM PHAO TRÔI DẠT & NGHIÊNG NHẸ
+            // Dìm Đọt Cần (phím V) ngập 15-20cm dưới mặt nước chặn gió -> phao gần như đứng yên tại ổ!
+            const env = this.environment;
+            const windMps = env ? (env.windSpeedMps || 0) : 0;
+            const windDirX = env && env.windDir ? env.windDir.x : 0;
+            const windDirZ = env && env.windDir ? env.windDir.y : 0;
+            const windNorm = THREE.MathUtils.clamp((windMps - 1.8) / 7.0, 0, 1);
+            const dipMul = this.rodTipDipped ? 0.18 : 1.0;
+            const maxDrift = 0.42 * windNorm * dipMul;
+            this.windDriftX = this.windDriftX || 0;
+            this.windDriftZ = this.windDriftZ || 0;
+            this.windDriftX = THREE.MathUtils.lerp(this.windDriftX, windDirX * maxDrift, Math.min(1, delta * 0.35));
+            this.windDriftZ = THREE.MathUtils.lerp(this.windDriftZ, windDirZ * maxDrift, Math.min(1, delta * 0.35));
+            const windChop = windNorm * dipMul * 0.0045;
+            const waveY = Math.sin(this.floatBobAngle * 0.75) * (0.0011 + windChop) + Math.sin(this.floatBobAngle * 2.3) * windChop * 0.5;
             this.floatGroup.position.set(
-                fPos.x,
+                fPos.x + this.windDriftX,
                 this.equilibriumFloatY + bareHookRise + this.floatVerticalOffset + waveY,
-                fPos.z
+                fPos.z + this.windDriftZ
             );
             this.floatGroup.rotation.order = 'YXZ';
             this.floatGroup.rotation.y = baseFloatYaw;
-            this.floatGroup.rotation.x = 0;
-            this.floatGroup.rotation.z = Math.sin(this.floatBobAngle * 0.55) * 0.004;
+            this.floatGroup.rotation.x = windDirZ * windNorm * dipMul * 0.06;
+            this.floatGroup.rotation.z = Math.sin(this.floatBobAngle * 0.55) * 0.004 - windDirX * windNorm * dipMul * 0.06;
+
+            // Gió quá mạnh mà chưa dìm đọt: thỉnh thoảng nhắc người chơi
+            this.windHintCooldown = (this.windHintCooldown || 0) - delta;
+            if (windNorm > 0.45 && !this.rodTipDipped && this.windHintCooldown <= 0) {
+                this.windHintCooldown = 28;
+                window.dispatchEvent(new CustomEvent('fish_escaped', {
+                    detail: { message: `🌬️ ${env.windLabel} (${windMps.toFixed(1)} m/s) đang tạt dây làm phao trôi dạt khỏi ổ! Bấm phím [V] để DÌM ĐỌT CẦN chống gió.` }
+                }));
+            }
 
             if (this.floatMeniscusRing) {
                 this.floatMeniscusRing.visible = true;
-                this.floatMeniscusRing.position.set(fPos.x, 0.005, fPos.z);
+                this.floatMeniscusRing.position.set(fPos.x + this.windDriftX, 0.005, fPos.z + this.windDriftZ);
                 const pulse = 0.62 + Math.sin(this.floatBobAngle * 1.2) * 0.035;
                 this.floatMeniscusRing.scale.set(pulse, pulse, 1);
             }
@@ -5673,12 +5702,14 @@ export class FishingGameplay {
                 lookY = isHD ? 0.062 : 0.082; // Ống ngắm dài dọc 496px giúp thấy trọn tăm phao to rõ ràng từng nửa nấc!
             }
 
+            const fxPip = this.floatGroup.position.x;
+            const fzPip = this.floatGroup.position.z;
             this.pipCamera.position.set(
-                fPos.x + toCam.x * camDist,
+                fxPip + toCam.x * camDist,
                 camHeight,
-                fPos.z + toCam.z * camDist
+                fzPip + toCam.z * camDist
             );
-            this.pipCamera.lookAt(fPos.x, lookY, fPos.z);
+            this.pipCamera.lookAt(fxPip, lookY, fzPip);
         }
 
         // 3. Cập nhật dây cước trục mảnh nối từ nút dây dù đỏ Lillian đầu cần tới chân phao (hoặc cá) + Vệt cước xé mặt nước
@@ -5767,10 +5798,20 @@ export class FishingGameplay {
             }
 
             const posAttr = this.fishingLine.geometry.attributes.position;
+            // Gió tạt dây trục cong võng thành hình cánh cung (giảm mạnh khi Dìm Đọt Cần)
+            let bowX = 0;
+            let bowZ = 0;
+            if (this.state !== FISHING_STATES.FIGHTING && this.environment && this.environment.windDir) {
+                const wn = THREE.MathUtils.clamp(((this.environment.windSpeedMps || 0) - 1.5) / 7.0, 0, 1);
+                const bowAmt = wn * 0.16 * (this.rodTipDipped ? 0.15 : 1.0);
+                bowX = this.environment.windDir.x * bowAmt;
+                bowZ = this.environment.windDir.y * bowAmt;
+            }
             for (let i = 0; i < this.LINE_POINTS_COUNT; i++) {
                 const t = i / (this.LINE_POINTS_COUNT - 1);
-                const px = THREE.MathUtils.lerp(worldTip.x, endPoint.x, t);
-                const pz = THREE.MathUtils.lerp(worldTip.z, endPoint.z, t);
+                const bowS = Math.sin(t * Math.PI);
+                const px = THREE.MathUtils.lerp(worldTip.x, endPoint.x, t) + bowX * bowS;
+                const pz = THREE.MathUtils.lerp(worldTip.z, endPoint.z, t) + bowZ * bowS;
                 const py = THREE.MathUtils.lerp(worldTip.y, endPoint.y, t) - Math.sin(t * Math.PI) * sagAmount;
                 posAttr.setXYZ(i, px, py, pz);
             }

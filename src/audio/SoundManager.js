@@ -52,6 +52,7 @@ class SoundManager {
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.setValueAtTime(320, this.ctx.currentTime);
+        this.ambientFilter = filter;
 
         this.ambientGain = this.ctx.createGain();
         this.ambientGain.gain.setValueAtTime(0.06, this.ctx.currentTime);
@@ -773,6 +774,73 @@ class SoundManager {
         f.connect(ng);
         ng.connect(this.ctx.destination);
         n.start(now);
+    }
+
+    // ===== CẬP NHẬT TIẾNG GIÓ RÀO RẠT VEN HỒ THEO CẤP GIÓ ĐÔNG BẮC & MƯA RÀO =====
+    updateWindAmbient(windMps = 2.0, isRainy = false) {
+        if (!this.ctx || !this.ambientGain || this.isMuted) return;
+        const now = this.ctx.currentTime;
+        const norm = Math.max(0, Math.min(1, (windMps - 1.5) / 8.5));
+        const targetVol = 0.045 + norm * 0.075 + (isRainy ? 0.035 : 0);
+        const targetFreq = 260 + norm * 480 + (isRainy ? 260 : 0);
+        this.ambientGain.gain.setTargetAtTime(targetVol, now, 0.35);
+        if (this.ambientFilter) {
+            this.ambientFilter.frequency.setTargetAtTime(targetFreq, now, 0.35);
+        }
+    }
+
+    // ===== TIẾNG SẤM RỀN VANG XA TRÊN MẶT HỒ TRONG CƠN MƯA RÀO =====
+    playThunderRumble(intensity = 1.0) {
+        if (!this.ctx || this.isMuted) return;
+        const now = this.ctx.currentTime;
+        const power = Math.max(0.4, Math.min(1.4, intensity));
+        const dur = 2.6 + Math.random() * 1.1;
+
+        // 1. Dải nhiễu nâu trầm (Brownian Sub-Rumble 40Hz - 165Hz) vang rền nhiều đợt
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+            const t = i / this.ctx.sampleRate;
+            const white = Math.random() * 2 - 1;
+            last = (last + 0.04 * white) / 1.04;
+            // Đường bao 2 đỉnh sấm rền vọng lại từ chân trời
+            const swell1 = Math.exp(-Math.pow((t - 0.18) / 0.22, 2)) * 1.0;
+            const swell2 = Math.exp(-Math.pow((t - 0.78) / 0.55, 2)) * 0.72;
+            const tail = Math.exp(-t / 1.45) * 0.48;
+            data[i] = last * 3.4 * (swell1 + swell2 + tail);
+        }
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+
+        const lowpass = this.ctx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.setValueAtTime(175 * power, now);
+        lowpass.frequency.exponentialRampToValueAtTime(62, now + dur);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.46 * power, now);
+        gain.gain.exponentialRampToValueAtTime(0.002, now + dur);
+
+        src.connect(lowpass);
+        lowpass.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now);
+
+        // 2. Sóng hạ âm rung lồng ngực nhẹ (Sub-bass 46Hz -> 28Hz)
+        const sub = this.ctx.createOscillator();
+        const subGain = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(52, now + 0.05);
+        sub.frequency.exponentialRampToValueAtTime(28, now + 1.5);
+        subGain.gain.setValueAtTime(0.18 * power, now + 0.05);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+        sub.connect(subGain);
+        subGain.connect(this.ctx.destination);
+        sub.start(now + 0.05);
+        sub.stop(now + 1.65);
     }
 }
 

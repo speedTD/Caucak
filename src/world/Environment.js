@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { soundManager } from '../audio/SoundManager.js';
 import {
     createWaterNormalTexture,
     createWoodDeckTexture,
@@ -69,8 +70,24 @@ export class Environment {
         this.rainSystem = null;
         this.rainDropCount = 1600;
         this.rainRippleCooldown = 0;
-        // Chu kỳ tự động đổi thời tiết Nắng <-> Mưa (45s - 65s mỗi chu kỳ)
         this.autoWeatherTimer = 48.0;
+
+        // HỆ THỐNG GIÓ ĐÔNG BẮC ĐỘNG • SẤM CHỚP MƯA RÀO • SƯƠNG MÙ SỚM MAI MẶT HỒ
+        this.windDir = new THREE.Vector2(-0.84, 0.54).normalize(); // Gió Đông Bắc thổi chéo dọc mặt hồ (-X, +Z)
+        this.windSpeedMps = 2.2;      // Vận tốc gió thực tế (m/s)
+        this.windBeaufort = 2;        // Cấp gió Beaufort (1..6)
+        this.windLabel = 'Gió nhẹ cấp 2';
+        this.windAudioTimer = 0;
+
+        // Sương mù sớm mai là là mặt nước (05:45 -> 08:20 sáng)
+        this.morningMistGroup = new THREE.Group();
+        this.morningMistSprites = [];
+        this.morningMistFactor = 0.0;
+
+        // Sấm chớp giông mưa rào 3D
+        this.lightningBoltLine = null;
+        this.lightningFlashIntensity = 0.0;
+        this.lightningTimer = 14.0 + Math.random() * 14.0;
 
         this.woodTex = createWoodDeckTexture();
         this.stoneTex = createStoneWallTexture();
@@ -94,6 +111,8 @@ export class Environment {
         this.initAtmosphericSky();
         this.initLighting();
         this.initRainSystem();
+        this.initMorningMistSystem();
+        this.initLightningSystem();
         this.scene.add(this.lakeGroup);
         this.scene.add(this.cloudsGroup);
     }
@@ -386,6 +405,101 @@ export class Environment {
         this.rainSystem = new THREE.LineSegments(rainGeo, rainMat);
         this.rainSystem.visible = false;
         this.scene.add(this.rainSystem);
+    }
+
+    // Dải Sương Mù Sớm Mai Là Là Mặt Hồ (05:45 -> 08:20 Sáng) — 14 lớp sương mỏng mềm siêu nhẹ GPU
+    initMorningMistSystem() {
+        this.morningMistGroup.visible = false;
+        for (let i = 0; i < 14; i++) {
+            const mat = new THREE.SpriteMaterial({
+                map: this.cloudPuffTex,
+                color: 0xf1f5f9,
+                transparent: true,
+                opacity: 0.0,
+                depthWrite: false
+            });
+            const sp = new THREE.Sprite(mat);
+            const baseX = (Math.random() - 0.5) * 140;
+            const baseZ = (Math.random() - 0.5) * 34;
+            const baseY = 0.42 + (i % 3) * 0.24;
+            sp.position.set(baseX, baseY, baseZ);
+            sp.scale.set(22 + (i % 4) * 5, 2.8 + (i % 3) * 0.7, 1);
+            this.morningMistGroup.add(sp);
+            this.morningMistSprites.push({
+                sprite: sp,
+                mat,
+                baseX,
+                baseZ,
+                baseY,
+                driftPhase: i * 1.37
+            });
+        }
+        this.scene.add(this.morningMistGroup);
+    }
+
+    // Tia Sét Giông Chân Trời 3D & Ánh Chớp Mưa Rào
+    initLightningSystem() {
+        const pts = new Float32Array(26 * 3);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+        const mat = new THREE.LineBasicMaterial({
+            color: 0xe0f2fe,
+            transparent: true,
+            opacity: 0.0
+        });
+        this.lightningBoltLine = new THREE.LineSegments(geo, mat);
+        this.lightningBoltLine.visible = false;
+        this.lightningBoltLine.frustumCulled = false;
+        this.scene.add(this.lightningBoltLine);
+    }
+
+    triggerLightningStrike() {
+        if (!this.lightningBoltLine) return;
+        const arr = this.lightningBoltLine.geometry.attributes.position.array;
+        const startX = (Math.random() - 0.5) * 180;
+        const startZ = -95 - Math.random() * 65;
+        let cx = startX;
+        let cy = 92;
+        let cz = startZ;
+
+        // Thân tia sét chính 9 đoạn ngoằn ngoèo từ tầng mây xuống chân trời + 4 nhánh phụ
+        let segIdx = 0;
+        for (let s = 0; s < 9; s++) {
+            const nx = cx + (Math.random() - 0.5) * 9.5;
+            const ny = cy - (8.5 + Math.random() * 3.5);
+            const nz = cz + (Math.random() - 0.5) * 4.0;
+            const b = segIdx * 6;
+            arr[b] = cx; arr[b + 1] = cy; arr[b + 2] = cz;
+            arr[b + 3] = nx; arr[b + 4] = ny; arr[b + 5] = nz;
+            segIdx++;
+
+            if (s >= 2 && s <= 5 && segIdx < 13) {
+                const bx = nx + (Math.random() > 0.5 ? 1 : -1) * (6 + Math.random() * 8);
+                const by = ny - (8 + Math.random() * 6);
+                const b2 = segIdx * 6;
+                arr[b2] = nx; arr[b2 + 1] = ny; arr[b2 + 2] = nz;
+                arr[b2 + 3] = bx; arr[b2 + 4] = by; arr[b2 + 5] = nz;
+                segIdx++;
+            }
+            cx = nx; cy = ny; cz = nz;
+        }
+        for (let k = segIdx; k < 13; k++) {
+            const b = k * 6;
+            arr[b] = cx; arr[b + 1] = cy; arr[b + 2] = cz;
+            arr[b + 3] = cx; arr[b + 4] = cy; arr[b + 5] = cz;
+        }
+        this.lightningBoltLine.geometry.attributes.position.needsUpdate = true;
+        this.lightningBoltLine.visible = true;
+        this.lightningFlashIntensity = 1.0;
+
+        // Độ trễ tốc độ âm thanh 0.65s - 1.65s sau tia chớp -> tiếng Sấm Rền ầm ầm vang tới hồ!
+        const delayMs = 650 + Math.random() * 1000;
+        const power = 0.85 + Math.random() * 0.45;
+        setTimeout(() => {
+            if (this.weather === 'RAINY') {
+                soundManager.playThunderRumble(power);
+            }
+        }, delayMs);
     }
 
     // Hàm lấy tọa độ dọc theo chu vi Hồ Hình Chữ Nhật (u: 0..1, offset > 0 là trên bờ, offset < 0 là dưới lòng hồ)
@@ -2633,6 +2747,89 @@ export class Environment {
         const isSunset = h >= 16.5 && h < 18.0;
         const isNight = h >= 18.0 || h < 5.8;
 
+        // 1B. MÔ PHỎNG GIÓ MÙA ĐÔNG BẮC ĐỘNG THEO GIỜ & THỜI TIẾT + SƯƠNG SỚM MAI (05:45 - 08:20) + SẤM CHỚP MƯA RÀO
+        const nowSec = performance.now() * 0.001;
+        const gustWave = Math.sin(nowSec * 0.42) * 0.55 + Math.sin(nowSec * 1.15) * 0.30 + Math.cos(nowSec * 2.3) * 0.15;
+        let baseWind = 2.0; // m/s
+        if (this.weather === 'RAINY') {
+            baseWind = 7.2 + gustWave * 2.6; // Gió giông cấp 4 - cấp 5 (5.0 - 9.8 m/s)
+        } else if (this.weather === 'CLOUDY') {
+            baseWind = 4.6 + gustWave * 1.6; // Gió mùa Đông Bắc cấp 3 - cấp 4 (3.2 - 6.2 m/s)
+        } else {
+            // Trời nắng: sáng sớm lặng gió (1.2 m/s), xế trưa - chiều nổi gió nhẹ (2.4 - 4.4 m/s)
+            const afternoonBreeze = (h >= 11.0 && h <= 17.2) ? 1.45 : 0.0;
+            baseWind = 1.45 + afternoonBreeze + gustWave * 0.85;
+        }
+        this.windSpeedMps = THREE.MathUtils.lerp(this.windSpeedMps, Math.max(0.6, baseWind), Math.min(1, delta * 1.8));
+        // Góc gió hơi đảo nhẹ tự nhiên quanh trục Đông Bắc (-0.84, 0.54)
+        const windAngleShift = Math.sin(nowSec * 0.14) * 0.18;
+        this.windDir.set(-0.84 * Math.cos(windAngleShift) - 0.54 * Math.sin(windAngleShift), 0.54 * Math.cos(windAngleShift) - 0.84 * Math.sin(windAngleShift)).normalize();
+
+        if (this.windSpeedMps < 2.2) { this.windBeaufort = 1; this.windLabel = 'Gió êm cấp 1'; }
+        else if (this.windSpeedMps < 3.8) { this.windBeaufort = 2; this.windLabel = 'Gió ĐB nhẹ cấp 2'; }
+        else if (this.windSpeedMps < 5.6) { this.windBeaufort = 3; this.windLabel = 'Gió ĐB cấp 3'; }
+        else if (this.windSpeedMps < 7.8) { this.windBeaufort = 4; this.windLabel = 'Gió ĐB mạnh cấp 4'; }
+        else { this.windBeaufort = 5; this.windLabel = 'Gió giông cấp 5'; }
+
+        this.windAudioTimer -= delta;
+        if (this.windAudioTimer <= 0) {
+            this.windAudioTimer = 0.6;
+            soundManager.updateWindAmbient(this.windSpeedMps, this.weather === 'RAINY');
+        }
+
+        // Cập nhật Sương Mù Sớm Mai Là Là Mặt Hồ (05:45 -> 08:25 sáng, đậm nhất lúc 06:00-07:15 rồi tan dần khi nắng lên!)
+        let targetMist = 0.0;
+        if (this.weather !== 'RAINY' && h >= 5.75 && h <= 8.45) {
+            if (h < 7.15) {
+                targetMist = THREE.MathUtils.clamp((h - 5.75) / 0.65, 0.25, 1.0);
+            } else {
+                targetMist = THREE.MathUtils.clamp(1.0 - (h - 7.15) / 1.30, 0.0, 1.0);
+            }
+        }
+        this.morningMistFactor = THREE.MathUtils.lerp(this.morningMistFactor, targetMist, Math.min(1, delta * 1.5));
+        if (this.morningMistGroup) {
+            const showMist = this.morningMistFactor > 0.02;
+            this.morningMistGroup.visible = showMist;
+            if (showMist) {
+                const hw = this.lakeHalfW * 0.92;
+                const hd = this.lakeHalfD * 0.86;
+                for (let i = 0; i < this.morningMistSprites.length; i++) {
+                    const ms = this.morningMistSprites[i];
+                    ms.baseX += this.windDir.x * this.windSpeedMps * 0.16 * delta;
+                    ms.baseZ += this.windDir.y * this.windSpeedMps * 0.16 * delta;
+                    if (ms.baseX < -hw) ms.baseX = hw;
+                    if (ms.baseX > hw) ms.baseX = -hw;
+                    if (ms.baseZ < -hd) ms.baseZ = hd;
+                    if (ms.baseZ > hd) ms.baseZ = -hd;
+                    ms.sprite.position.set(
+                        ms.baseX,
+                        ms.baseY + Math.sin(nowSec * 0.65 + ms.driftPhase) * 0.12,
+                        ms.baseZ
+                    );
+                    ms.mat.opacity = this.morningMistFactor * (0.20 + 0.06 * Math.sin(nowSec * 0.9 + ms.driftPhase));
+                }
+            }
+        }
+
+        // Cập nhật Sấm Chớp Giông Mưa Rào 3D
+        if (this.weather === 'RAINY') {
+            this.lightningTimer -= delta;
+            if (this.lightningTimer <= 0) {
+                this.lightningTimer = 16.0 + Math.random() * 22.0;
+                this.triggerLightningStrike();
+            }
+        }
+        if (this.lightningFlashIntensity > 0.001) {
+            this.lightningFlashIntensity = Math.max(0, this.lightningFlashIntensity - delta * 4.6);
+            // Nháy kép tự nhiên của tia sét thật
+            const doublePulse = (this.lightningFlashIntensity > 0.42 && this.lightningFlashIntensity < 0.62) ? 0.25 : 1.0;
+            const flashAmt = this.lightningFlashIntensity * doublePulse;
+            if (this.lightningBoltLine) {
+                this.lightningBoltLine.material.opacity = Math.min(1, flashAmt * 1.35);
+                if (this.lightningFlashIntensity <= 0.02) this.lightningBoltLine.visible = false;
+            }
+        }
+
         if (this.waterMaterial && this.waterMaterial.uniforms) {
             const wu = this.waterMaterial.uniforms;
             wu.uNightFactor.value = THREE.MathUtils.lerp(wu.uNightFactor.value, isNight ? 1.0 : 0.0, lerpWeather * 1.4);
@@ -2717,8 +2914,13 @@ export class Environment {
                 targetHemiInt = 0.82;
                 sunColorHex = 0xfde68a;
             }
+            const flashBoost = (this.lightningFlashIntensity || 0) * 2.8;
             this.sunLight.intensity += (targetSunInt - this.sunLight.intensity) * lerpWeather;
             this.hemiLight.intensity += (targetHemiInt - this.hemiLight.intensity) * lerpWeather;
+            if (flashBoost > 0.02) {
+                this.hemiLight.intensity += flashBoost * 0.45;
+                this.sunLight.intensity += flashBoost * 0.55;
+            }
             this.sunLight.color.lerp(new THREE.Color(sunColorHex), lerpWeather);
 
             // Di chuyển góc mặt trời từ Đông sang Tây theo giờ hồ (6h -> 18h)
@@ -2737,23 +2939,40 @@ export class Environment {
             else if (isSunset) fogHex = 0xd99b78;
             else if (isDawn) fogHex = 0xe8d5c4;
             this.scene.fog.color.lerp(new THREE.Color(fogHex), lerpWeather);
-            const targetDensity = this.weather === 'RAINY' ? 0.0038 : (this.weather === 'CLOUDY' ? 0.0024 : (isNight ? 0.0024 : 0.0016));
+            const mistFogAdd = (this.morningMistFactor || 0) * 0.0026;
+            const targetDensity = (this.weather === 'RAINY' ? 0.0038 : (this.weather === 'CLOUDY' ? 0.0024 : (isNight ? 0.0024 : 0.0015))) + mistFogAdd;
             this.scene.fog.density += (targetDensity - this.scene.fog.density) * lerpWeather;
         }
 
-        // 2. CẬP NHẬT HẠT MƯA RÀO 3D & GỢN SÓNG MƯA RƠI TRÊN MẶT HỒ CHỮ NHẬT
+        // 2. CẬP NHẬT HẠT MƯA RÀO 3D BAY XIÊN THEO GIÓ ĐÔNG BẮC & GỢN SÓNG MƯA RƠI TRÊN MẶT HỒ
         if (this.rainSystem && this.rainSystem.visible) {
             const posAttr = this.rainSystem.geometry.attributes.position;
             const arr = posAttr.array;
             const fallDist = delta * 34.0;
+            const windSlantX = this.windDir.x * this.windSpeedMps * 0.16;
+            const windSlantZ = this.windDir.y * this.windSpeedMps * 0.16;
+            const driftX = windSlantX * delta * 8.0;
+            const driftZ = windSlantZ * delta * 8.0;
+            const spanW = this.lakeHalfW * 2.1;
+            const spanD = this.lakeHalfD * 2.1;
             for (let i = 0; i < this.rainDropCount; i++) {
                 const idx = i * 6;
+                arr[idx] += driftX;
                 arr[idx + 1] -= fallDist;
-                arr[idx + 4] -= fallDist;
+                arr[idx + 2] += driftZ;
+                arr[idx + 3] = arr[idx] + windSlantX;
+                arr[idx + 4] = arr[idx + 1] - 1.38;
+                arr[idx + 5] = arr[idx + 2] + windSlantZ;
                 if (arr[idx + 4] < 0) {
+                    const rx = (Math.random() - 0.5) * spanW;
+                    const rz = (Math.random() - 0.5) * spanD;
                     const newY = 38 + Math.random() * 6;
+                    arr[idx] = rx;
                     arr[idx + 1] = newY;
-                    arr[idx + 4] = newY - 1.35;
+                    arr[idx + 2] = rz;
+                    arr[idx + 3] = rx + windSlantX;
+                    arr[idx + 4] = newY - 1.38;
+                    arr[idx + 5] = rz + windSlantZ;
                 }
             }
             posAttr.needsUpdate = true;
@@ -2787,8 +3006,8 @@ export class Environment {
             fp.mesh.material.opacity = (1.0 - wave) * 0.65;
         });
 
-        // 4. Cành liễu & Cờ giải đấu đung đưa theo gió
-        const windAmp = this.weather === 'RAINY' ? 1.85 : 1.0;
+        // 4. Cành liễu & Cờ giải đấu bay phần phật đồng bộ theo đúng vận tốc Gió Đông Bắc
+        const windAmp = THREE.MathUtils.clamp(this.windSpeedMps / 3.2, 0.45, 2.65);
         this.willowBranches.forEach(wb => {
             wb.mesh.rotation.z = Math.sin(now * 1.6 + wb.phase) * 0.08 * windAmp;
             wb.mesh.rotation.x = Math.cos(now * 1.2 + wb.phase) * 0.05 * windAmp;
