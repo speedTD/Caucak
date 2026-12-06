@@ -184,7 +184,9 @@ function getRoomRoster(roomId) {
                 state: info.state || 'ROAM',
                 rodBend: info.rodBend || 0,
                 rodLean: info.rodLean || 0,
-                fishWeight: info.fishWeight || 0
+                fishWeight: info.fishWeight || 0,
+                hasCrown: !!info.hasCrown,
+                duelWins: info.duelWins || 0
             });
         }
     });
@@ -202,9 +204,114 @@ function broadcastToRoom(roomId, packet, excludeWs = null) {
     });
 }
 
+// ==================== HỆ THỐNG KÈO THÁCH ĐẤU 1v1 ONLINE CƯỢC CÂN CÁ ====================
+const activeDuels = new Map(); // duelId -> { id, roomId, stake, durationSec, endTimeMs, status, p1, p2, timer }
+
+function findWsByPlayerId(playerId) {
+    for (const [cWs, info] of clients.entries()) {
+        if (info && info.id === playerId && cWs.readyState === WebSocket.OPEN) {
+            return { ws: cWs, info };
+        }
+    }
+    return null;
+}
+
+function sendToPlayer(playerId, packet) {
+    const target = findWsByPlayerId(playerId);
+    if (target && target.ws.readyState === WebSocket.OPEN) {
+        target.ws.send(JSON.stringify(packet));
+    }
+}
+
+function serializeDuel(duel) {
+    return {
+        id: duel.id,
+        roomId: duel.roomId,
+        stake: duel.stake,
+        durationSec: duel.durationSec,
+        endTimeMs: duel.endTimeMs,
+        status: duel.status,
+        p1: { ...duel.p1 },
+        p2: { ...duel.p2 }
+    };
+}
+
+function finalizeDuel(duelId, forfeitPlayerId = null) {
+    const duel = activeDuels.get(duelId);
+    if (!duel) return;
+    if (duel.timer) {
+        clearTimeout(duel.timer);
+        duel.timer = null;
+    }
+    activeDuels.delete(duelId);
+
+    let winner = null;
+    let loser = null;
+    let isDraw = false;
+    if (forfeitPlayerId) {
+        winner = (duel.p1.id === forfeitPlayerId) ? duel.p2 : duel.p1;
+        loser = (duel.p1.id === forfeitPlayerId) ? duel.p1 : duel.p2;
+    } else if (Math.abs(duel.p1.kg - duel.p2.kg) < 0.005) {
+        isDraw = true;
+    } else if (duel.p1.kg > duel.p2.kg) {
+        winner = duel.p1;
+        loser = duel.p2;
+    } else {
+        winner = duel.p2;
+        loser = duel.p1;
+    }
+
+    if (winner && !isDraw) {
+        const wRec = findWsByPlayerId(winner.id);
+        if (wRec && wRec.info) {
+            wRec.info.hasCrown = true;
+            wRec.info.duelWins = (wRec.info.duelWins || 0) + 1;
+        }
+    }
+
+    const endPayload = {
+        ...serializeDuel(duel),
+        status: 'ENDED',
+        isDraw,
+        forfeitPlayerId,
+        winnerId: winner ? winner.id : null,
+        winnerName: winner ? winner.name : null,
+        loserId: loser ? loser.id : null,
+        loserName: loser ? loser.name : null
+    };
+
+    sendToPlayer(duel.p1.id, { type: 'DUEL_END', payload: endPayload });
+    sendToPlayer(duel.p2.id, { type: 'DUEL_END', payload: endPayload });
+
+    const roomAnnounce = isDraw
+        ? `🤝 KÈO 1v1 HÒA CÂN! [${duel.p1.name}] (${duel.p1.kg.toFixed(1)}kg) = [${duel.p2.name}] (${duel.p2.kg.toFixed(1)}kg) — Hoàn lại tiền cược ${duel.stake.toLocaleString('vi-VN')}đ!`
+        : `🏆 KÈO 1v1 KẾT THÚC! [${winner.name}] (${winner.kg.toFixed(1)}kg) đánh bại [${loser.name}] (${loser.kg.toFixed(1)}kg), húp trọn +${duel.stake.toLocaleString('vi-VN')}đ & đeo Cúp Vàng Đài Vương 3D!`;
+
+    broadcastToRoom(duel.roomId, { type: 'SYSTEM', text: roomAnnounce });
+    // Cập nhật roster phòng để mọi người thấy ngay Cúp Vàng 3D trên đầu người thắng
+    const roster = getRoomRoster(duel.roomId);
+    broadcastToRoom(duel.roomId, {
+        type: 'ROOM_ROSTER',
+        payload: { roomId: duel.roomId, players: roster, onlineCount: roster.length }
+    });
+}
+
+function cancelOrForfeitPlayerDuels(playerId) {
+    activeDuels.forEach((duel, id) => {
+        if (duel.p1.id === playerId || duel.p2.id === playerId) {
+            if (duel.status === 'ACTIVE') {
+                finalizeDuel(id, playerId);
+            } else {
+                activeDuels.delete(id);
+            }
+        }
+    });
+}
+
 function leaveCurrentRoom(ws) {
     const info = clients.get(ws);
     if (!info || !info.roomId) return;
+    cancelOrForfeitPlayerDuels(info.id);
     const oldRoomId = info.roomId;
     const room = rooms.get(oldRoomId);
     if (room) {
@@ -472,7 +579,9 @@ wss.on('connection', (ws) => {
                     state: 'ROAM',
                     rodBend: 0,
                     rodLean: 0,
-                    fishWeight: 0
+                    fishWeight: 0,
+                    hasCrown: !!p.hasCrown,
+                    duelWins: p.duelWins || 0
                 };
                 clients.set(ws, info);
 
@@ -502,6 +611,7 @@ wss.on('connection', (ws) => {
                     if (typeof payload.rodBend === 'number') info.rodBend = payload.rodBend;
                     if (typeof payload.rodLean === 'number') info.rodLean = payload.rodLean;
                     if (typeof payload.fishWeight === 'number') info.fishWeight = payload.fishWeight;
+                    if (typeof payload.hasCrown === 'boolean') info.hasCrown = payload.hasCrown;
                     broadcastToRoom(info.roomId, packet, ws);
                 }
 
@@ -518,9 +628,92 @@ wss.on('connection', (ws) => {
                         info.fishCount += 1;
                         info.totalWeight = parseFloat((info.totalWeight + (payload.fish.weight || 0)).toFixed(2));
                         info.biggestFish = Math.max(info.biggestFish, payload.fish.weight || 0);
+
+                        // Cộng cân trực tiếp vào Kèo Thách Đấu 1v1 Online (nếu người chơi đang trong trận!)
+                        activeDuels.forEach((duel) => {
+                            if (duel.status !== 'ACTIVE') return;
+                            let updated = false;
+                            if (duel.p1.id === info.id) {
+                                duel.p1.kg = parseFloat((duel.p1.kg + (payload.fish.weight || 0)).toFixed(2));
+                                duel.p1.count += 1;
+                                updated = true;
+                            } else if (duel.p2.id === info.id) {
+                                duel.p2.kg = parseFloat((duel.p2.kg + (payload.fish.weight || 0)).toFixed(2));
+                                duel.p2.count += 1;
+                                updated = true;
+                            }
+                            if (updated) {
+                                const updPkt = { type: 'DUEL_UPDATE', payload: serializeDuel(duel) };
+                                sendToPlayer(duel.p1.id, updPkt);
+                                sendToPlayer(duel.p2.id, updPkt);
+                            }
+                        });
                     }
                     broadcastToRoom(info.roomId, packet, ws);
                 }
+
+            } else if (type === 'DUEL_CHALLENGE') {
+                const info = clients.get(ws);
+                const targetId = payload.targetId;
+                const stake = Math.max(50000, Math.min(2000000, Number(payload.stake) || 200000));
+                const durationSec = Math.max(120, Math.min(600, Number(payload.durationSec) || 300));
+                const target = findWsByPlayerId(targetId);
+                if (!info || !target || !target.info || target.info.id === info.id) return;
+
+                // Kiểm tra xem 1 trong 2 đã bận kèo khác chưa
+                let busy = false;
+                activeDuels.forEach(d => {
+                    if (d.p1.id === info.id || d.p2.id === info.id || d.p1.id === targetId || d.p2.id === targetId) busy = true;
+                });
+                if (busy) {
+                    sendToPlayer(info.id, { type: 'SYSTEM', text: '⚠️ Một trong hai cần thủ đang có kèo 1v1 khác!' });
+                    return;
+                }
+
+                const duelId = 'duel_' + Date.now() + '_' + Math.floor(Math.random() * 999);
+                const duel = {
+                    id: duelId,
+                    roomId: info.roomId,
+                    stake,
+                    durationSec,
+                    endTimeMs: 0,
+                    status: 'PENDING',
+                    p1: { id: info.id, name: info.name, kg: 0, count: 0 },
+                    p2: { id: target.info.id, name: target.info.name, kg: 0, count: 0 },
+                    timer: setTimeout(() => {
+                        const d = activeDuels.get(duelId);
+                        if (d && d.status === 'PENDING') {
+                            activeDuels.delete(duelId);
+                            sendToPlayer(d.p1.id, { type: 'DUEL_DECLINED', payload: { duelId, byName: d.p2.name, reason: 'Hết thời gian phản hồi' } });
+                        }
+                    }, 28000)
+                };
+                activeDuels.set(duelId, duel);
+                sendToPlayer(target.info.id, { type: 'DUEL_INVITE', payload: serializeDuel(duel) });
+
+            } else if (type === 'DUEL_RESPONSE') {
+                const info = clients.get(ws);
+                const duel = activeDuels.get(payload.duelId);
+                if (!info || !duel || duel.status !== 'PENDING' || duel.p2.id !== info.id) return;
+                if (duel.timer) { clearTimeout(duel.timer); duel.timer = null; }
+
+                if (!payload.accept) {
+                    activeDuels.delete(duel.id);
+                    sendToPlayer(duel.p1.id, { type: 'DUEL_DECLINED', payload: { duelId: duel.id, byName: info.name, reason: 'Đối thủ từ chối kèo' } });
+                    return;
+                }
+
+                duel.status = 'ACTIVE';
+                duel.endTimeMs = Date.now() + duel.durationSec * 1000;
+                duel.timer = setTimeout(() => finalizeDuel(duel.id, null), duel.durationSec * 1000);
+
+                const startPkt = { type: 'DUEL_START', payload: serializeDuel(duel) };
+                sendToPlayer(duel.p1.id, startPkt);
+                sendToPlayer(duel.p2.id, startPkt);
+                broadcastToRoom(duel.roomId, {
+                    type: 'SYSTEM',
+                    text: `⚔️ KÈO 1v1 NỔ LỬA: [${duel.p1.name}] vs [${duel.p2.name}] • Cược ${duel.stake.toLocaleString('vi-VN')}đ • ${Math.round(duel.durationSec / 60)} phút ai tổng cân to hơn húp trọn!`
+                });
 
             } else if (type === 'LEADERBOARD_UPDATE') {
                 const info = clients.get(ws);

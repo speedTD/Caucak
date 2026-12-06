@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createRealisticHumanCharacter } from '../world/HumanCharacterBuilder.js';
+import { createRealisticHumanCharacter, createChampionTrophy3D } from '../world/HumanCharacterBuilder.js';
 import { buildRealisticFish } from '../world/FishModelBuilder.js';
 
 /**
@@ -12,7 +12,14 @@ export const NET_EVENTS = {
     FISH_LANDED: 'FISH_LANDED',
     FISH_SNAPPED: 'FISH_SNAPPED',
     CHAT_MESSAGE: 'CHAT_MESSAGE',
-    LEADERBOARD_UPDATE: 'LEADERBOARD_UPDATE'
+    LEADERBOARD_UPDATE: 'LEADERBOARD_UPDATE',
+    DUEL_CHALLENGE: 'DUEL_CHALLENGE',
+    DUEL_RESPONSE: 'DUEL_RESPONSE',
+    DUEL_INVITE: 'DUEL_INVITE',
+    DUEL_START: 'DUEL_START',
+    DUEL_UPDATE: 'DUEL_UPDATE',
+    DUEL_END: 'DUEL_END',
+    DUEL_DECLINED: 'DUEL_DECLINED'
 };
 
 export class NetworkManager {
@@ -249,6 +256,14 @@ export class NetworkManager {
         } else if (type === 'WORLD_CLOCK_SYNC') {
             this.latestWorldClock = payload;
             window.dispatchEvent(new CustomEvent('world_clock_sync', { detail: payload }));
+        } else if (
+            type === NET_EVENTS.DUEL_INVITE ||
+            type === NET_EVENTS.DUEL_START ||
+            type === NET_EVENTS.DUEL_UPDATE ||
+            type === NET_EVENTS.DUEL_END ||
+            type === NET_EVENTS.DUEL_DECLINED
+        ) {
+            window.dispatchEvent(new CustomEvent('online_duel_event', { detail: { type, payload } }));
         } else if (type === 'SYSTEM') {
             this.emitUIEvent(packet);
         }
@@ -374,9 +389,15 @@ export class NetworkManager {
             this.updateAnglerBadge(group, `🟢 ${name || 'Cần Thủ Online'}`, 'Đang đi dạo quanh hồ', '#10b981');
 
             const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex, transparent: true }));
-            sprite.position.set(0, 2.35, 0);
+            sprite.position.set(0, 2.48, 0);
             sprite.scale.set(2.9, 0.72, 1);
             group.add(sprite);
+
+            // 🏆 Cúp Danh Hiệu Vàng 3D xoay phát sáng trên đầu nếu người chơi này là Đài Vương 1v1!
+            const trophy3D = createChampionTrophy3D();
+            trophy3D.position.set(0, 1.98, 0);
+            trophy3D.visible = !!data.hasCrown;
+            group.add(trophy3D);
 
             this.realGroup.add(group);
 
@@ -388,9 +409,12 @@ export class NetworkManager {
                 biggestFish: data.biggestFish || 0,
                 money: typeof data.money === 'number' ? data.money : 1000000,
                 momCount: data.momCount || 0,
+                hasCrown: !!data.hasCrown,
+                duelWins: data.duelWins || 0,
                 isReal: true,
                 mesh: group,
                 avatar,
+                trophy3D,
                 stoolBox,
                 rodMesh,
                 rodGeo,
@@ -422,6 +446,8 @@ export class NetworkManager {
             if (typeof data.biggestFish === 'number') rp.biggestFish = data.biggestFish;
             if (typeof data.money === 'number') rp.money = data.money;
             if (typeof data.momCount === 'number') rp.momCount = data.momCount;
+            if (typeof data.hasCrown === 'boolean') rp.hasCrown = data.hasCrown;
+            if (typeof data.duelWins === 'number') rp.duelWins = data.duelWins;
             if (data.pos && typeof data.pos.x === 'number' && typeof data.pos.z === 'number') {
                 rp.targetPos.set(data.pos.x, 0.25, data.pos.z);
             }
@@ -457,6 +483,9 @@ export class NetworkManager {
         }
         if (typeof payload.fishWeight === 'number') {
             rp.fishWeight = payload.fishWeight;
+        }
+        if (typeof payload.hasCrown === 'boolean') {
+            rp.hasCrown = payload.hasCrown;
         }
         if (payload.strike) {
             rp.strikeTimer = 0.55;
@@ -1011,10 +1040,41 @@ export class NetworkManager {
                     rodBend: Number((rodBend || 0).toFixed(2)),
                     rodLean: Number((rodLean || 0).toFixed(2)),
                     fishWeight: Number((fishWeight || 0).toFixed(2)),
+                    hasCrown: !!this.localPlayer.hasCrown,
                     strike: !!strikeTriggered
                 });
             }
         }
+    }
+
+    sendDuelChallenge(targetId, stake = 200000, durationSec = 300) {
+        if (this.mode === 'WEBSOCKET' && this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.sendPacket(NET_EVENTS.DUEL_CHALLENGE, { targetId, stake, durationSec });
+            return true;
+        }
+        return false;
+    }
+
+    respondToDuel(duelId, accept = true) {
+        if (this.mode === 'WEBSOCKET' && this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.sendPacket(NET_EVENTS.DUEL_RESPONSE, { duelId, accept });
+            return true;
+        }
+        return false;
+    }
+
+    getOnlineDuelOpponents() {
+        const list = [];
+        this.realPlayers.forEach(rp => {
+            list.push({
+                id: rp.id,
+                name: rp.name,
+                isReal: true,
+                hasCrown: !!rp.hasCrown,
+                totalWeight: rp.totalWeight || 0
+            });
+        });
+        return list;
     }
 
     updateRealPlayers(delta, now, bubbleSystem) {
@@ -1211,7 +1271,15 @@ export class NetworkManager {
                 subText = '🚶 Đang đi tìm bến câu';
                 badgeColor = '#10b981';
             }
-            this.updateAnglerBadge(group, `🟢 ${rp.name}`, subText, badgeColor);
+            const crownPrefix = rp.hasCrown ? '👑 ' : '🟢 ';
+            if (rp.trophy3D) {
+                rp.trophy3D.visible = !!rp.hasCrown;
+                if (rp.trophy3D.visible) {
+                    rp.trophy3D.rotation.y = now * 1.9;
+                    rp.trophy3D.position.y = (isSeatedState ? 1.72 : 1.98) + Math.sin(now * 3.2) * 0.035;
+                }
+            }
+            this.updateAnglerBadge(group, `${crownPrefix}${rp.name}`, subText, rp.hasCrown ? '#fbbf24' : badgeColor);
         });
     }
 

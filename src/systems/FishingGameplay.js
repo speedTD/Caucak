@@ -3,7 +3,7 @@ import { soundManager } from '../audio/SoundManager.js';
 import { createRodGripTexture, createCarbonWeaveTexture, createFloatBodyTexture } from '../world/TextureGenerator.js';
 import { BaitMixingSystem } from './BaitMixingSystem.js';
 import { buildRealisticFish } from '../world/FishModelBuilder.js';
-import { createRealisticHumanCharacter } from '../world/HumanCharacterBuilder.js';
+import { createRealisticHumanCharacter, createChampionTrophy3D } from '../world/HumanCharacterBuilder.js';
 import { SPECIES, inferSpeciesKey, getBaitKinds, getDietAffinity } from '../data/FishProfiles.js';
 import { getDefaultEquipmentLevels, computeEquipmentBonuses } from '../data/EquipmentUpgradeData.js';
 import { STARTER_RODS, getCalibrationById, getLineSpec, getDefaultRigState } from '../data/RigSetupData.js';
@@ -1167,6 +1167,12 @@ export class FishingGameplay {
         this.tpvAnglerGroup.position.set(0.04, -1.00, 0.25);
         this.tpvAnglerGroup.rotation.y = Math.PI;
         this.fpvRig.add(this.tpvAnglerGroup);
+
+        // Cúp Vàng Danh Hiệu 3D xoay phát sáng trên đầu khi người chơi giữ danh hiệu Vô Địch 1v1!
+        this.playerChampionTrophy = createChampionTrophy3D();
+        this.playerChampionTrophy.position.set(0, 1.98, 0);
+        this.tpvAnglerGroup.add(this.playerChampionTrophy);
+        this.hasChampionCrown = false;
 
         this.applyArticulatedRodPose(1.0);
     }
@@ -4949,6 +4955,13 @@ export class FishingGameplay {
             if (bones.hipTowelPivot) {
                 bones.hipTowelPivot.rotation.z = 0.10 + lean * 0.22 + Math.sin(nowT * 4.8) * (0.05 + tension * 0.08);
                 bones.hipTowelPivot.rotation.x = Math.cos(nowT * 3.7) * 0.06;
+            }
+            if (this.playerChampionTrophy) {
+                this.playerChampionTrophy.visible = !!this.hasChampionCrown;
+                if (this.playerChampionTrophy.visible) {
+                    this.playerChampionTrophy.rotation.y = nowT * 1.9;
+                    this.playerChampionTrophy.position.y = 1.96 + Math.sin(nowT * 3.2) * 0.035;
+                }
             }
 
             // Đầu & mũ lưỡi trai dõi mắt sắc bén nhìn thẳng theo con cá đang rẽ sóng trên mặt nước

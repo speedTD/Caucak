@@ -941,3 +941,66 @@ export function createRealisticHumanCharacter(options = {}) {
 
     return human;
 }
+
+/**
+ * 🏆 CÚP DANH HIỆU VÀNG 3D PHÁT SÁNG XOAY TRÊN ĐẦU NHÀ VÔ ĐỊCH 1v1 (ĐÀI VƯƠNG)
+ */
+export function createChampionTrophy3D() {
+    const group = new THREE.Group();
+    const goldMat = new THREE.MeshPhysicalMaterial({
+        color: 0xfacc15,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.55,
+        metalness: 0.94,
+        roughness: 0.14,
+        clearcoat: 1.0
+    });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.5 });
+
+    // Đế cúp cẩm thạch đen
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, 0.042, 16), baseMat);
+    base.position.y = 0.021;
+    group.add(base);
+
+    // Cổ chân cúp vàng
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.036, 0.075, 14), goldMat);
+    stem.position.y = 0.075;
+    group.add(stem);
+
+    // Chén cúp vàng 24K
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.042, 0.135, 18), goldMat);
+    cup.position.y = 0.175;
+    group.add(cup);
+
+    // Vành miệng cúp sáng bóng
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.010, 8, 24), goldMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.242;
+    group.add(rim);
+
+    // 2 quai cúp cong hai bên
+    [-1, 1].forEach(side => {
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.0085, 8, 16, Math.PI), goldMat);
+        handle.position.set(side * 0.084, 0.185, 0);
+        handle.rotation.z = side * -Math.PI / 2;
+        group.add(handle);
+    });
+
+    // Vòng hào quang vàng phát sáng quanh cúp
+    const halo = new THREE.Mesh(
+        new THREE.RingGeometry(0.145, 0.178, 28),
+        new THREE.MeshBasicMaterial({
+            color: 0xfef08a,
+            transparent: true,
+            opacity: 0.82,
+            side: THREE.DoubleSide
+        })
+    );
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.16;
+    group.add(halo);
+
+    group.userData.halo = halo;
+    group.visible = false;
+    return group;
+}

@@ -140,6 +140,7 @@ export class UIManager {
                     <button id="btn-open-rig" class="btn-hud btn-rig-hud btn-quick-compact" title="Set Cần • 11 Kiểu Cân Phao • Trục & Thẻo 1.0-10.0">⚙️ <span class="hide-mobile">Trục/Phao</span></button>
                     <button id="btn-open-mix" class="btn-hud btn-quick-compact" title="Pha Mồi (M)">🥣 <span class="hide-mobile">Pha Mồi</span></button>
                     <button id="btn-open-upgrade" class="btn-hud btn-upgrade-hud btn-quick-compact" title="Nâng Cấp Đồ Đài (U)">🎒 <span class="hide-mobile">Đồ Đài</span></button>
+                    <button id="btn-open-duel" class="btn-hud btn-quick-compact" style="background:linear-gradient(135deg,#991b1b,#dc2626);border-color:#fca5a5;color:#fff;" title="Kèo Thách Đấu 1v1 Cược Cân Cá Online & Săn Cúp Vàng 3D">⚔️ <span class="hide-mobile">1v1</span></button>
                     <button id="btn-open-pokedex" class="btn-hud btn-quick-compact" style="background:linear-gradient(135deg,#0f172a,#1e3a8a);border-color:#fbbf24;color:#fde68a;" title="Sổ Tay Bách Khoa 8 Loài Cá & Kỷ Lục Cần Thủ">📖 <span class="hide-mobile">Sổ Tay</span></button>
                     <button id="btn-open-dev" class="btn-hud btn-dev-hud btn-quick-compact" title="Nhà Phát Triển: Xem luồng cá đi & trạng thái AI (F9)">🐞 <span class="hide-mobile">DEV</span></button>
                     <button id="btn-toggle-main-menu" class="btn-hud btn-menu-primary" title="Mở Menu Tất Cả Chức Năng">☰ MENU</button>
@@ -282,6 +283,68 @@ export class UIManager {
                     <div class="rung-sub" id="rung-banner-sub">Lên cá trong 60s tới để húp trọn tiền tươi!</div>
                 </div>
                 <div class="rung-timer" id="rung-banner-timer">60s</div>
+            </div>
+
+            <!-- THANH TỈ SỐ TRỰC TIẾP KÈO THÁCH ĐẤU 1v1 CƯỢC CÂN CÁ -->
+            <div class="duel-live-hud" id="duel-live-hud" style="display: none;">
+                <div class="duel-side duel-me">
+                    <span class="duel-name" id="duel-me-name">Bạn</span>
+                    <b class="duel-kg" id="duel-me-kg">0.0 kg</b>
+                </div>
+                <div class="duel-center">
+                    <div class="duel-vs-badge">⚔️ 1v1</div>
+                    <div class="duel-timer" id="duel-live-timer">05:00</div>
+                    <div class="duel-stake-tag" id="duel-live-stake">💰 200k</div>
+                </div>
+                <div class="duel-side duel-opp">
+                    <span class="duel-name" id="duel-opp-name">Đối Thủ</span>
+                    <b class="duel-kg" id="duel-opp-kg">0.0 kg</b>
+                </div>
+            </div>
+
+            <!-- POPUP LỜI MỜI THÁCH ĐẤU 1v1 TỪ NGƯỜI CHƠI ONLINE -->
+            <div class="duel-invite-toast" id="duel-invite-toast" style="display: none;">
+                <div class="duel-inv-title">⚔️ LỜI MỜI KÈO THÁCH ĐẤU 1v1!</div>
+                <div class="duel-inv-desc" id="duel-inv-desc">Cần thủ gửi lời thách đấu cược 200.000đ!</div>
+                <div class="duel-inv-actions">
+                    <button class="btn-duel-accept" id="btn-duel-accept">⚔️ NHẬN KÈO NGAY</button>
+                    <button class="btn-duel-decline" id="btn-duel-decline">❌ TỪ CHỐI</button>
+                </div>
+            </div>
+
+            <!-- MODAL THÁCH ĐẤU 1v1 ONLINE & CÚP DANH HIỆU ĐÀI VƯƠNG 3D -->
+            <div class="modal-overlay" id="modal-duel" style="display: none;">
+                <div class="modal-content duel-modal-content">
+                    <div class="modal-header">
+                        <div class="modal-header-text">
+                            <h2>⚔️ KÈO THÁCH ĐẤU 1v1 CƯỢC CÂN CÁ</h2>
+                            <p class="modal-subtitle">Thắng kèo ăn trọn tiền cược & nhận 🏆 Cúp Danh Hiệu Vàng 3D phát sáng xoay trên đầu!</p>
+                        </div>
+                        <button class="btn-close" id="btn-close-duel">&times;</button>
+                    </div>
+                    <div class="duel-config-row">
+                        <div class="duel-cfg-box">
+                            <label>💰 Mức Cược Kèo</label>
+                            <select id="duel-stake-select" class="duel-select">
+                                <option value="100000">100.000đ (Giao lưu)</option>
+                                <option value="200000" selected>200.000đ (Chuẩn hồ)</option>
+                                <option value="500000">500.000đ (Kèo gắt)</option>
+                                <option value="1000000">1.000.000đ (Đại gia)</option>
+                            </select>
+                        </div>
+                        <div class="duel-cfg-box">
+                            <label>⏱️ Thời Lượng Đấu</label>
+                            <select id="duel-duration-select" class="duel-select">
+                                <option value="180">3 Phút (Đánh nhanh)</option>
+                                <option value="300" selected>5 Phút (Tiêu chuẩn)</option>
+                                <option value="600">10 Phút (Đấu trường)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="duel-crown-status" id="duel-crown-status">🏆 Danh hiệu hiện tại: Chưa có Cúp Đài Vương 1v1</div>
+                    <div class="duel-opp-title">🎯 CHỌN ĐỐI THỦ TRONG HỒ ĐỂ GỬI LỜI THÁCH ĐẤU</div>
+                    <div class="duel-opp-list" id="duel-opp-list"></div>
+                </div>
             </div>
 
             <!-- BANNER NGHỈ ĐÊM 5 PHÚT TẠI LÁN TRẠI TẬP TRUNG -->
@@ -1492,6 +1555,23 @@ export class UIManager {
         if (btnMenuRecords) btnMenuRecords.onclick = () => { this.closeMainMenu(); this.openRecordsModal(); };
         const btnOpenPokedex = document.getElementById('btn-open-pokedex');
         if (btnOpenPokedex) btnOpenPokedex.onclick = () => this.openRecordsModal();
+
+        // KÈO THÁCH ĐẤU 1v1 ONLINE + CÚP VÀNG DANH HIỆU 3D
+        this.activeDuel = null;
+        this.pendingDuelInvite = null;
+        const btnOpenDuel = document.getElementById('btn-open-duel');
+        if (btnOpenDuel) btnOpenDuel.onclick = () => this.openDuelModal();
+        const btnCloseDuel = document.getElementById('btn-close-duel');
+        if (btnCloseDuel) btnCloseDuel.onclick = () => this.closeDuelModal();
+        const btnDuelAccept = document.getElementById('btn-duel-accept');
+        if (btnDuelAccept) btnDuelAccept.onclick = () => this.handleDuelInviteResponse(true);
+        const btnDuelDecline = document.getElementById('btn-duel-decline');
+        if (btnDuelDecline) btnDuelDecline.onclick = () => this.handleDuelInviteResponse(false);
+        window.addEventListener('online_duel_event', (e) => {
+            if (e && e.detail) this.handleOnlineDuelEvent(e.detail.type, e.detail.payload);
+        });
+        // Khôi phục Cúp Vàng 3D nếu người chơi đã từng thắng kèo 1v1
+        this.syncLocalChampionCrown();
         const btnActDip = document.getElementById('btn-act-dip');
         if (btnActDip) {
             btnActDip.onclick = () => {
@@ -4356,13 +4436,18 @@ export class UIManager {
             }
         }
 
-        // 1.6. Cộng cân vào Giải Đấu 5 phút nếu đang tham gia
+        // 1.6. Cộng cân vào Giải Đấu 5 phút & Kèo Thách Đấu 1v1 (Bot) nếu đang tham gia
         if (this.tournament && this.tournament.active) {
             const me = this.tournament.entries.find(e => e.id === 'LOCAL');
             if (me) {
                 me.kg = Number((me.kg + fish.weight).toFixed(1));
                 me.count += 1;
             }
+        }
+        if (this.activeDuel && this.activeDuel.isBotDuel) {
+            this.activeDuel.myKg = Number((this.activeDuel.myKg + fish.weight).toFixed(2));
+            this.activeDuel.myCount += 1;
+            this.renderDuelLiveHud();
         }
 
         // 2. Cập nhật Thống kê ca câu & kiểm tra trúng Kèo RUNG Chủ Hồ!
@@ -4900,6 +4985,274 @@ export class UIManager {
 
     setLakeName(name) {
         document.getElementById('ui-lake-name').innerText = name;
+    }
+
+    // ==================== HỆ THỐNG KÈO THÁCH ĐẤU 1v1 ONLINE & CÚP DANH HIỆU 3D ====================
+    syncLocalChampionCrown() {
+        const hasCrown = !!(this.careerStats && (this.careerStats.hasCrown || (this.careerStats.duelWins || 0) > 0));
+        if (this.gameplay) this.gameplay.hasChampionCrown = hasCrown;
+        if (this.network && this.network.localPlayer) this.network.localPlayer.hasCrown = hasCrown;
+    }
+
+    openDuelModal() {
+        document.exitPointerLock();
+        soundManager.playClick();
+        const modal = document.getElementById('modal-duel');
+        if (!modal) return;
+        modal.style.display = 'flex';
+        this.renderDuelModal();
+    }
+
+    closeDuelModal() {
+        const modal = document.getElementById('modal-duel');
+        if (modal) modal.style.display = 'none';
+    }
+
+    renderDuelModal() {
+        const listEl = document.getElementById('duel-opp-list');
+        const crownEl = document.getElementById('duel-crown-status');
+        if (!listEl) return;
+
+        const wins = (this.careerStats && this.careerStats.duelWins) ? this.careerStats.duelWins : 0;
+        if (crownEl) {
+            crownEl.innerHTML = wins > 0
+                ? `👑 ĐANG GIỮ DANH HIỆU <b>ĐÀI VƯƠNG 1v1 (${wins} trận thắng)</b> • Cúp Vàng 3D đang xoay phát sáng trên đầu bạn!`
+                : `🏆 Thắng 1 kèo 1v1 để mở khóa <b>Cúp Danh Hiệu Vàng 3D</b> phát sáng xoay trên đầu nhân vật!`;
+        }
+
+        if (this.activeDuel) {
+            listEl.innerHTML = `<div class="dev-empty">⚔️ Bạn đang trong trận 1v1 với <b>${this.activeDuel.oppName}</b> (Cược ${this.activeDuel.stake.toLocaleString('vi-VN')}đ). Hãy tập trung lên cá nhé!</div>`;
+            return;
+        }
+
+        const realOpps = (this.network && this.network.getOnlineDuelOpponents) ? this.network.getOnlineDuelOpponents() : [];
+        const rows = [];
+
+        realOpps.forEach(op => {
+            rows.push(`
+                <div class="duel-opp-row">
+                    <div>
+                        <div class="duel-opp-name">${op.hasCrown ? '👑' : '🟢'} ${op.name} <span class="duel-tag-real">ONLINE</span></div>
+                        <div class="duel-opp-sub">Sản lượng hiện tại: ${(op.totalWeight || 0).toFixed(1)} kg</div>
+                    </div>
+                    <button class="btn-send-duel" data-opp-id="${op.id}" data-opp-name="${op.name}" data-is-bot="0">⚔️ Thách Đấu</button>
+                </div>
+            `);
+        });
+
+        // Luôn cho phép thách đấu Cao Thủ Bot để người chơi test/chơi 1v1 ngay cả khi phòng chỉ có 1 người!
+        rows.push(`
+            <div class="duel-opp-row">
+                <div>
+                    <div class="duel-opp-name">🤖 Bác Bảo Chép Củ <span class="duel-tag-bot">CAO THỦ HỒ</span></div>
+                    <div class="duel-opp-sub">Sẵn sàng nhận kèo ngay lập tức • Cân cá trực tiếp 1v1</div>
+                </div>
+                <button class="btn-send-duel" data-opp-id="BOT_BAO" data-opp-name="🤖 Bác Bảo Chép Củ" data-is-bot="1">⚔️ Chiến Ngay</button>
+            </div>
+        `);
+
+        listEl.innerHTML = rows.join('');
+        listEl.querySelectorAll('.btn-send-duel').forEach(btn => {
+            btn.onclick = () => {
+                const stake = Number(document.getElementById('duel-stake-select')?.value || 200000);
+                const durationSec = Number(document.getElementById('duel-duration-select')?.value || 300);
+                if (this.playerMoney < stake) {
+                    this.showPrompt(`⚠️ Bạn không đủ ${stake.toLocaleString('vi-VN')}đ để đặt cược kèo này!`);
+                    return;
+                }
+                const oppId = btn.dataset.oppId;
+                const oppName = btn.dataset.oppName;
+                const isBot = btn.dataset.isBot === '1';
+
+                if (isBot) {
+                    this.startBotDuel(oppName, stake, durationSec);
+                    this.closeDuelModal();
+                } else {
+                    const sent = this.network && this.network.sendDuelChallenge(oppId, stake, durationSec);
+                    if (sent) {
+                        this.showPrompt(`⚔️ Đã gửi lời mời Kèo 1v1 (${stake.toLocaleString('vi-VN')}đ) tới [${oppName}] — chờ đối thủ nhận kèo!`);
+                        this.closeDuelModal();
+                    } else {
+                        this.showPrompt('⚠️ Chưa kết nối WebSocket Online — hãy thử thách đấu Cao Thủ Bot!');
+                    }
+                }
+            };
+        });
+    }
+
+    startBotDuel(oppName, stake, durationSec) {
+        this.playerMoney = Math.max(0, this.playerMoney - stake);
+        this.updateMoneyUI();
+        this.activeDuel = {
+            id: 'bot_duel_' + Date.now(),
+            isBotDuel: true,
+            oppId: 'BOT_BAO',
+            oppName,
+            stake,
+            durationSec,
+            endTimeMs: Date.now() + durationSec * 1000,
+            myKg: 0,
+            myCount: 0,
+            oppKg: 0,
+            oppCount: 0,
+            botNextCatchSec: 22 + Math.random() * 24
+        };
+        soundManager.playCatchFanfare();
+        this.showScenarioToast('⚔️ KÈO 1v1 BẮT ĐẦU!', `Bạn vs ${oppName} • Cược ${stake.toLocaleString('vi-VN')}đ • ${Math.round(durationSec / 60)} phút!`, 'GOLD');
+        this.renderDuelLiveHud();
+    }
+
+    handleOnlineDuelEvent(type, payload) {
+        if (!payload) return;
+        const myId = this.network && this.network.localPlayer ? this.network.localPlayer.id : '';
+
+        if (type === 'DUEL_INVITE') {
+            this.pendingDuelInvite = payload;
+            const toast = document.getElementById('duel-invite-toast');
+            const desc = document.getElementById('duel-inv-desc');
+            if (desc) {
+                desc.innerHTML = `<b>${payload.p1.name}</b> thách đấu 1v1 cược <b style="color:#fbbf24;">${payload.stake.toLocaleString('vi-VN')}đ</b> trong <b>${Math.round(payload.durationSec / 60)} phút</b>!`;
+            }
+            if (toast) toast.style.display = 'flex';
+            soundManager.playBellSound && soundManager.playBellSound();
+        } else if (type === 'DUEL_DECLINED') {
+            this.showPrompt(`❌ [${payload.byName || 'Đối thủ'}] đã từ chối kèo 1v1 (${payload.reason || ''}).`);
+        } else if (type === 'DUEL_START') {
+            const toast = document.getElementById('duel-invite-toast');
+            if (toast) toast.style.display = 'none';
+            this.pendingDuelInvite = null;
+
+            const amP1 = payload.p1.id === myId;
+            const opp = amP1 ? payload.p2 : payload.p1;
+            const me = amP1 ? payload.p1 : payload.p2;
+            this.playerMoney = Math.max(0, this.playerMoney - payload.stake);
+            this.updateMoneyUI();
+
+            this.activeDuel = {
+                id: payload.id,
+                isBotDuel: false,
+                oppId: opp.id,
+                oppName: opp.name,
+                stake: payload.stake,
+                durationSec: payload.durationSec,
+                endTimeMs: payload.endTimeMs,
+                myKg: me.kg || 0,
+                myCount: me.count || 0,
+                oppKg: opp.kg || 0,
+                oppCount: opp.count || 0
+            };
+            soundManager.playCatchFanfare();
+            this.showScenarioToast('⚔️ KÈO 1v1 ONLINE NỔ LỬA!', `Đối thủ: ${opp.name} • Cược ${payload.stake.toLocaleString('vi-VN')}đ!`, 'GOLD');
+            this.renderDuelLiveHud();
+        } else if (type === 'DUEL_UPDATE' && this.activeDuel && this.activeDuel.id === payload.id) {
+            const amP1 = payload.p1.id === myId;
+            const opp = amP1 ? payload.p2 : payload.p1;
+            const me = amP1 ? payload.p1 : payload.p2;
+            this.activeDuel.myKg = me.kg || 0;
+            this.activeDuel.myCount = me.count || 0;
+            this.activeDuel.oppKg = opp.kg || 0;
+            this.activeDuel.oppCount = opp.count || 0;
+            this.renderDuelLiveHud();
+        } else if (type === 'DUEL_END') {
+            const stake = payload.stake || (this.activeDuel ? this.activeDuel.stake : 0);
+            this.finishDuelUI(payload.isDraw, payload.winnerId === myId, stake, payload.winnerName, payload.p1, payload.p2, myId);
+        }
+    }
+
+    handleDuelInviteResponse(accept) {
+        const toast = document.getElementById('duel-invite-toast');
+        if (toast) toast.style.display = 'none';
+        if (!this.pendingDuelInvite) return;
+        const inv = this.pendingDuelInvite;
+        this.pendingDuelInvite = null;
+        if (accept && this.playerMoney < inv.stake) {
+            this.showPrompt(`⚠️ Bạn không đủ ${inv.stake.toLocaleString('vi-VN')}đ để nhận kèo!`);
+            this.network && this.network.respondToDuel(inv.id, false);
+            return;
+        }
+        this.network && this.network.respondToDuel(inv.id, accept);
+    }
+
+    updateActiveDuelTick(delta) {
+        if (!this.activeDuel) return;
+        const remSec = Math.max(0, Math.ceil((this.activeDuel.endTimeMs - Date.now()) / 1000));
+        const mm = Math.floor(remSec / 60);
+        const ss = remSec % 60;
+        const timerEl = document.getElementById('duel-live-timer');
+        if (timerEl) timerEl.innerText = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+
+        if (this.activeDuel.isBotDuel) {
+            this.activeDuel.botNextCatchSec -= delta;
+            if (this.activeDuel.botNextCatchSec <= 0 && remSec > 3) {
+                this.activeDuel.botNextCatchSec = 26 + Math.random() * 28;
+                const w = Number((2.2 + Math.random() * 5.8).toFixed(1));
+                this.activeDuel.oppKg = Number((this.activeDuel.oppKg + w).toFixed(2));
+                this.activeDuel.oppCount += 1;
+                this.renderDuelLiveHud();
+                this.showPrompt(`⚔️ [${this.activeDuel.oppName}] vừa lên 1 con ${w}kg! (Tổng: ${this.activeDuel.oppKg.toFixed(1)}kg)`);
+            }
+            if (remSec <= 0) {
+                const d = this.activeDuel;
+                const isDraw = Math.abs(d.myKg - d.oppKg) < 0.01;
+                const iWon = d.myKg > d.oppKg;
+                this.finishDuelUI(
+                    isDraw,
+                    iWon,
+                    d.stake,
+                    iWon ? 'Bạn' : d.oppName,
+                    { id: 'ME', name: 'Bạn', kg: d.myKg },
+                    { id: 'BOT', name: d.oppName, kg: d.oppKg },
+                    'ME'
+                );
+            }
+        }
+    }
+
+    renderDuelLiveHud() {
+        const hud = document.getElementById('duel-live-hud');
+        if (!hud) return;
+        if (!this.activeDuel) {
+            hud.style.display = 'none';
+            return;
+        }
+        hud.style.display = 'flex';
+        const d = this.activeDuel;
+        const meKgEl = document.getElementById('duel-me-kg');
+        const oppKgEl = document.getElementById('duel-opp-kg');
+        const oppNameEl = document.getElementById('duel-opp-name');
+        const stakeEl = document.getElementById('duel-live-stake');
+        if (meKgEl) meKgEl.innerText = `${d.myKg.toFixed(1)} kg`;
+        if (oppKgEl) oppKgEl.innerText = `${d.oppKg.toFixed(1)} kg`;
+        if (oppNameEl) oppNameEl.innerText = d.oppName;
+        if (stakeEl) stakeEl.innerText = `💰 ${(d.stake / 1000).toFixed(0)}k`;
+        hud.classList.toggle('duel-leading', d.myKg > d.oppKg);
+        hud.classList.toggle('duel-trailing', d.myKg < d.oppKg);
+    }
+
+    finishDuelUI(isDraw, iWon, stake, winnerName, p1, p2, myId) {
+        this.activeDuel = null;
+        this.renderDuelLiveHud();
+        const myScore = (p1 && p1.id === myId) ? p1.kg : (p2 ? p2.kg : 0);
+        const oppScore = (p1 && p1.id === myId) ? (p2 ? p2.kg : 0) : (p1 ? p1.kg : 0);
+
+        if (isDraw) {
+            this.playerMoney += stake;
+            this.updateMoneyUI();
+            this.showScenarioToast('🤝 KÈO 1v1 HÒA CÂN!', `Tỉ số ${myScore.toFixed(1)}kg - ${oppScore.toFixed(1)}kg. Hoàn trả ${stake.toLocaleString('vi-VN')}đ!`, 'INFO');
+        } else if (iWon) {
+            this.playerMoney += stake * 2;
+            this.updateMoneyUI();
+            if (this.careerStats) {
+                this.careerStats.duelWins = (this.careerStats.duelWins || 0) + 1;
+                this.careerStats.hasCrown = true;
+                this.savePlayerProfile();
+            }
+            this.syncLocalChampionCrown();
+            soundManager.playCatchFanfare();
+            this.showScenarioToast('🏆 THẮNG KÈO 1v1 — ĐOẠT CÚP VÀNG 3D!', `Tỉ số ${myScore.toFixed(1)}kg - ${oppScore.toFixed(1)}kg • Húp trọn +${(stake * 2).toLocaleString('vi-VN')}đ & đeo Cúp Vàng xoay trên đầu!`, 'GOLD');
+        } else {
+            this.showScenarioToast('💔 THUA KÈO 1v1!', `[${winnerName}] thắng ${oppScore.toFixed(1)}kg - ${myScore.toFixed(1)}kg. Phục thù trận sau nhé!`, 'WARN');
+        }
     }
 
     showPrompt(text, duration = 2800) {
@@ -5532,6 +5885,11 @@ export class UIManager {
                     dipBtn.style.borderColor = '';
                     dipBtn.style.color = '';
                 }
+            }
+
+            // Cập nhật đồng hồ đếm ngược & tiến độ Kèo Thách Đấu 1v1 Realtime
+            if (this.activeDuel) {
+                this.updateActiveDuelTick(delta);
             }
 
             const ticketEl = document.getElementById('ui-ticket-status');
