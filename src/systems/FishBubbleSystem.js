@@ -245,8 +245,29 @@ export class FishBubbleSystem {
         this.initialBiomassKg = Math.max(120, this.getTotalBiomassKg());
     }
 
-    // Cấu hình sinh thái theo hồ (Hồ Khai Trương: CHỈ Ngày 1 mới có 30% cá ăn cực nhiệt -> Ngày 2 giảm dần -> Ngày 3+ bình thường như mọi hồ!)
+    // Cấu hình sinh thái theo hồ (Đồng bộ kích thước lòng hồ + Hồ Khai Trương Ngày 1)
     configureForLake(lakeData = null, worldDay = 1) {
+        if (lakeData) {
+            if (lakeData.halfW) this.lakeHalfW = Math.max(45, lakeData.halfW - 4.0);
+            if (lakeData.halfD) this.lakeHalfD = Math.max(15, lakeData.halfD - 1.8);
+        }
+        // Dọn sạch ổ mồi xả cũ của hồ trước và căn chỉnh đàn cá nằm gọn trong biên lòng hồ mới
+        this.groundBaitSpots = [];
+        this.activeHookTarget = null;
+        this.spotAlertLevel = 0.15;
+        this.catchesWithoutRebait = 0;
+        this.spotCollapsed = false;
+        this.fishSchools.forEach(f => {
+            if (f.pos) {
+                f.pos.x = THREE.MathUtils.clamp(f.pos.x, -this.lakeHalfW + 2.5, this.lakeHalfW - 2.5);
+                f.pos.y = THREE.MathUtils.clamp(f.pos.y, -this.lakeHalfD + 2.0, this.lakeHalfD - 2.0);
+            }
+            if (f.mesh) {
+                f.mesh.position.x = f.pos.x;
+                f.mesh.position.z = f.pos.y;
+            }
+        });
+
         this.isOpeningLake = Boolean(lakeData && lakeData.isOpening);
         this.openingDay = Math.max(1, Number(worldDay) || 1);
         this.caughtSinceRestockKg = 0;

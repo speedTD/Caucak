@@ -84,10 +84,12 @@ export class Environment {
         this.morningMistSprites = [];
         this.morningMistFactor = 0.0;
 
-        // Sấm chớp giông mưa rào 3D
+        // Sấm chớp giông mưa rào 3D & Đom đóm lập lòe ven hồ ban đêm
         this.lightningBoltLine = null;
         this.lightningFlashIntensity = 0.0;
         this.lightningTimer = 14.0 + Math.random() * 14.0;
+        this.firefliesPoints = null;
+        this.firefliesMaterial = null;
 
         this.woodTex = createWoodDeckTexture();
         this.stoneTex = createStoneWallTexture();
@@ -113,33 +115,38 @@ export class Environment {
         this.initRainSystem();
         this.initMorningMistSystem();
         this.initLightningSystem();
+        this.initFirefliesSystem();
         this.scene.add(this.lakeGroup);
         this.scene.add(this.cloudsGroup);
     }
 
     createConcreteMaterial(repeatX = 4, repeatY = 4) {
         const tex = this.concreteTex.clone();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repeatX, repeatY);
         tex.needsUpdate = true;
         return new THREE.MeshStandardMaterial({
             map: tex,
-            roughness: 0.82,
-            metalness: 0.04
+            roughness: 0.80,
+            metalness: 0.05
         });
     }
 
     createAsphaltMaterial(repeatX = 4, repeatY = 4) {
         const tex = this.asphaltTex.clone();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repeatX, repeatY);
         tex.needsUpdate = true;
         return new THREE.MeshStandardMaterial({
             map: tex,
-            roughness: 0.86,
-            metalness: 0.06
+            roughness: 0.84,
+            metalness: 0.07
         });
     }
 
@@ -219,7 +226,7 @@ export class Environment {
             }
         `;
 
-        // Shader Bầu Trời & Mây Volumetric FBM Nhiều Tầng Chân Thực (Có viền bạc ánh nắng Mặt Trời & Bóng râm đáy mây)
+        // Shader Bầu Trời Khí Quyển Đa Tầng: Ráng Chiều Mie, Mây Volumetric FBM, Ngàn Sao Lấp Lánh & Vầng Trăng Đêm Câu Đài
         const fragmentShader = `
             uniform vec3 topColor;
             uniform vec3 midColor;
@@ -227,6 +234,7 @@ export class Environment {
             uniform vec3 sunDir;
             uniform float uTime;
             uniform float uRainFactor;
+            uniform float uNightFactor;
             varying vec3 vWorldPosition;
 
             float hash(vec2 p) {
@@ -259,16 +267,38 @@ export class Environment {
             void main() {
                 vec3 dir = normalize(vWorldPosition);
                 float h = clamp(dir.y, 0.0, 1.0);
-                vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.22, h));
-                col = mix(col, topColor, smoothstep(0.22, 0.85, h));
+                vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.24, h));
+                col = mix(col, topColor, smoothstep(0.24, 0.86, h));
 
                 vec3 sDir = normalize(sunDir);
                 float sunAmt = max(dot(dir, sDir), 0.0);
 
-                // Quầng sáng mặt trời ấm áp (Giảm khi trời mưa)
-                float sunnyVis = 1.0 - uRainFactor * 0.82;
-                col += vec3(1.0, 0.92, 0.75) * pow(sunAmt, 28.0) * 0.55 * sunnyVis;
-                col += vec3(1.0, 0.98, 0.9) * smoothstep(0.9985, 0.9998, sunAmt) * sunnyVis;
+                // Quầng tán xạ Mie ấm áp quanh Mặt Trời ban ngày (tắt dần về đêm hoặc khi mưa)
+                float sunnyVis = (1.0 - uRainFactor * 0.85) * (1.0 - uNightFactor);
+                col += vec3(1.0, 0.86, 0.64) * pow(sunAmt, 8.0) * 0.16 * sunnyVis;
+                col += vec3(1.0, 0.93, 0.78) * pow(sunAmt, 36.0) * 0.62 * sunnyVis;
+                col += vec3(1.0, 0.99, 0.92) * smoothstep(0.9985, 0.9998, sunAmt) * sunnyVis;
+
+                // BẦU TRỜI ĐÊM NGÀN SAO LẤP LÁNH & ÁNH TRĂNG BẠC HỒ CÂU ĐÀI (Tự hiện từ 18:00 tối khi trời quang!)
+                float nightClear = uNightFactor * (1.0 - uRainFactor * 0.92);
+                if (nightClear > 0.02 && dir.y > 0.06) {
+                    vec2 starUv = dir.xz / (dir.y + 0.38) * 68.0;
+                    vec2 starId = floor(starUv);
+                    vec2 starFract = fract(starUv) - 0.5;
+                    float rnd = hash(starId);
+                    if (rnd > 0.945) {
+                        float starDist = length(starFract - (vec2(hash(starId + 4.1), hash(starId + 9.7)) - 0.5) * 0.52);
+                        float twinkle = 0.62 + 0.38 * sin(uTime * (2.2 + rnd * 4.5) + rnd * 62.8);
+                        float starGlow = smoothstep(0.16, 0.015, starDist) * twinkle * smoothstep(0.06, 0.28, dir.y);
+                        vec3 starTint = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.95, 0.84), fract(rnd * 17.3));
+                        col += starTint * starGlow * nightClear * 1.15;
+                    }
+                    // Vầng trăng sáng dịu treo cao phía Bắc hồ câu
+                    vec3 moonDir = normalize(vec3(-0.34, 0.52, -0.78));
+                    float moonDot = max(dot(dir, moonDir), 0.0);
+                    col += vec3(0.72, 0.85, 1.0) * pow(moonDot, 42.0) * 0.42 * nightClear;
+                    col += vec3(0.95, 0.98, 1.0) * smoothstep(0.9986, 0.9995, moonDot) * 1.15 * nightClear;
+                }
 
                 // Tầng mây Volumetric FBM trôi tự nhiên trên vòm trời
                 if (dir.y > 0.03) {
@@ -279,21 +309,27 @@ export class Environment {
                     float n2 = fbm(uv * 2.45 - wind * 0.6 + n1 * 0.45);
                     float cloudVal = n1 * 0.62 + n2 * 0.38;
 
-                    float coverage = mix(0.46, 0.28, uRainFactor);
+                    float coverage = mix(0.47, 0.28, uRainFactor);
                     float density = smoothstep(coverage, coverage + 0.32, cloudVal);
                     float horizonFade = smoothstep(0.03, 0.22, dir.y);
                     density *= horizonFade;
 
-                    // Ánh sáng xuyên mây & bóng râm dưới đáy mây
+                    // Ánh sáng xuyên mây & bóng râm dưới đáy mây (hỗ trợ cả ánh trăng đêm)
                     float topLight = smoothstep(coverage, coverage + 0.26, n1);
-                    vec3 cloudBright = mix(vec3(0.99, 0.99, 1.0), vec3(0.68, 0.73, 0.80), uRainFactor);
-                    vec3 cloudDark = mix(vec3(0.74, 0.81, 0.90), vec3(0.32, 0.38, 0.46), uRainFactor);
-                    vec3 cloudCol = mix(cloudDark, cloudBright, topLight);
+                    vec3 dayBright = mix(vec3(0.99, 0.99, 1.0), vec3(0.68, 0.73, 0.80), uRainFactor);
+                    vec3 dayDark = mix(vec3(0.74, 0.81, 0.90), vec3(0.32, 0.38, 0.46), uRainFactor);
+                    vec3 nightBright = vec3(0.20, 0.28, 0.42);
+                    vec3 nightDark = vec3(0.08, 0.13, 0.22);
+                    vec3 cloudCol = mix(
+                        mix(dayDark, dayBright, topLight),
+                        mix(nightDark, nightBright, topLight),
+                        uNightFactor
+                    );
 
                     // Viền mây ánh vàng bạc gần mặt trời (Silver lining)
-                    cloudCol += vec3(1.0, 0.90, 0.72) * pow(sunAmt, 10.0) * 0.38 * (1.0 - density * 0.5) * sunnyVis;
+                    cloudCol += vec3(1.0, 0.90, 0.72) * pow(sunAmt, 10.0) * 0.42 * (1.0 - density * 0.5) * sunnyVis;
 
-                    col = mix(col, cloudCol, density * 0.88);
+                    col = mix(col, cloudCol, density * mix(0.88, 0.62, uNightFactor));
                 }
 
                 gl_FragColor = vec4(col, 1.0);
@@ -306,7 +342,8 @@ export class Environment {
             bottomColor: { value: new THREE.Color(0xeff6ff) },
             sunDir: { value: new THREE.Vector3(60, 42, -90) },
             uTime: { value: 0.0 },
-            uRainFactor: { value: 0.0 }
+            uRainFactor: { value: 0.0 },
+            uNightFactor: { value: 0.0 }
         };
 
         const skyGeo = new THREE.SphereGeometry(480, 32, 24);
@@ -357,25 +394,27 @@ export class Environment {
     }
 
     initLighting() {
-        this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x2d4c2b, 0.95);
+        this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x2d4c2b, 0.98);
         this.hemiLight.position.set(0, 120, 0);
         this.scene.add(this.hemiLight);
 
-        this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+        this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.58);
         this.sunLight.position.set(60, 75, -85);
         this.sunLight.castShadow = true;
         this.sunLight.shadow.mapSize.width = 2048;
         this.sunLight.shadow.mapSize.height = 2048;
-        this.sunLight.shadow.camera.near = 10;
-        this.sunLight.shadow.camera.far = 240;
-        const d = 65;
+        this.sunLight.shadow.bias = -0.00035;
+        this.sunLight.shadow.normalBias = 0.022;
+        this.sunLight.shadow.camera.near = 8;
+        this.sunLight.shadow.camera.far = 260;
+        const d = 92;
         this.sunLight.shadow.camera.left = -d;
         this.sunLight.shadow.camera.right = d;
         this.sunLight.shadow.camera.top = d;
         this.sunLight.shadow.camera.bottom = -d;
         this.scene.add(this.sunLight);
 
-        this.fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+        this.fillLight = new THREE.DirectionalLight(0x93c5fd, 0.46);
         this.fillLight.position.set(-50, 40, 60);
         this.scene.add(this.fillLight);
     }
@@ -451,6 +490,80 @@ export class Environment {
         this.lightningBoltLine.visible = false;
         this.lightningBoltLine.frustumCulled = false;
         this.scene.add(this.lightningBoltLine);
+    }
+
+    // Đàn Đom Đóm Lập Lòe Ven Bờ Cỏ Lau & Đầm Sen Ban Đêm (Chỉ 1 THREE.Points siêu nhẹ GPU!)
+    initFirefliesSystem() {
+        const count = 68;
+        const positions = new Float32Array(count * 3);
+        const phases = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+            const side = i % 4;
+            let fx = 0, fz = 0;
+            if (side === 0) {
+                fx = (Math.random() - 0.5) * 168;
+                fz = 20.5 + Math.random() * 7.5;
+            } else if (side === 1) {
+                fx = (Math.random() - 0.5) * 168;
+                fz = -20.5 - Math.random() * 7.5;
+            } else if (side === 2) {
+                fx = 81.5 + Math.random() * 7.5;
+                fz = (Math.random() - 0.5) * 44;
+            } else {
+                fx = -81.5 - Math.random() * 7.5;
+                fz = (Math.random() - 0.5) * 44;
+            }
+            positions[i * 3] = fx;
+            positions[i * 3 + 1] = 0.65 + Math.random() * 1.95;
+            positions[i * 3 + 2] = fz;
+            phases[i] = Math.random() * Math.PI * 2;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+
+        this.firefliesMaterial = new THREE.ShaderMaterial({
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            uniforms: {
+                uTime: { value: 0.0 },
+                uVisibility: { value: 0.0 },
+                uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.75) }
+            },
+            vertexShader: `
+                attribute float aPhase;
+                uniform float uTime;
+                uniform float uPixelRatio;
+                varying float vPulse;
+                void main() {
+                    vec3 pos = position;
+                    pos.x += sin(uTime * 0.75 + aPhase * 1.7) * 0.85;
+                    pos.y += sin(uTime * 1.25 + aPhase) * 0.34;
+                    pos.z += cos(uTime * 0.68 + aPhase * 1.3) * 0.85;
+                    vPulse = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(uTime * 2.8 + aPhase * 3.1), 2.2);
+                    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+                    gl_PointSize = clamp((34.0 * uPixelRatio) / max(1.0, -mvPos.z), 2.5, 13.0);
+                    gl_Position = projectionMatrix * mvPos;
+                }
+            `,
+            fragmentShader: `
+                uniform float uVisibility;
+                varying float vPulse;
+                void main() {
+                    float d = length(gl_PointCoord - vec2(0.5));
+                    if (d > 0.5) discard;
+                    float glow = smoothstep(0.5, 0.04, d);
+                    vec3 col = mix(vec3(0.65, 0.95, 0.28), vec3(1.0, 0.98, 0.68), glow);
+                    gl_FragColor = vec4(col, glow * vPulse * uVisibility);
+                }
+            `
+        });
+
+        this.firefliesPoints = new THREE.Points(geo, this.firefliesMaterial);
+        this.firefliesPoints.visible = false;
+        this.firefliesPoints.frustumCulled = false;
+        this.scene.add(this.firefliesPoints);
     }
 
     triggerLightningStrike() {
@@ -588,15 +701,18 @@ export class Environment {
                 uniform float uWindStrength;
                 varying vec3 vWorldPos;
                 varying vec2 vUv;
+                varying float vWaveCrest;
 
                 void main() {
                     vUv = uv;
                     vec4 worldPos = modelMatrix * vec4(position, 1.0);
-                    // Sóng Gerstner nhẹ nhàng ngoài đời thực trên mặt hồ (tăng khi trời mưa gió)
+                    // Sóng Gerstner đa hướng mượt mà trên mặt hồ (tăng biên độ khi trời mưa gió)
                     float w1 = sin(worldPos.x * 0.22 + worldPos.z * 0.14 + uTime * 1.35) * 0.022;
                     float w2 = cos(worldPos.x * 0.16 - worldPos.z * 0.28 + uTime * 1.05) * 0.018;
                     float w3 = sin((worldPos.x + worldPos.z) * 0.42 - uTime * 1.9) * 0.008;
-                    worldPos.y += (w1 + w2 + w3) * uWindStrength;
+                    float h = (w1 + w2 + w3) * uWindStrength;
+                    worldPos.y += h;
+                    vWaveCrest = clamp(h * 18.0 + 0.5, 0.0, 1.0);
                     vWorldPos = worldPos.xyz;
                     gl_Position = projectionMatrix * viewMatrix * worldPos;
                 }
@@ -618,16 +734,17 @@ export class Environment {
 
                 varying vec3 vWorldPos;
                 varying vec2 vUv;
+                varying float vWaveCrest;
 
                 void main() {
-                    // 1. Hai lớp Normal Map trôi chéo nhẹ GPU, giữ gợn sóng lăn tăn mượt mà
-                    vec2 uv1 = vWorldPos.xz * 0.08 + vec2(uTime * 0.024, uTime * 0.013) * uWindStrength;
-                    vec2 uv2 = vWorldPos.xz * 0.16 + vec2(-uTime * 0.018, uTime * 0.027) * uWindStrength;
+                    // 1. Hai lớp Normal Map Seamless 2π trôi chéo không một vết ghép ô
+                    vec2 uv1 = vWorldPos.xz * 0.075 + vec2(uTime * 0.022, uTime * 0.012) * uWindStrength;
+                    vec2 uv2 = vWorldPos.xz * 0.165 + vec2(-uTime * 0.017, uTime * 0.025) * uWindStrength;
 
                     vec3 n1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
                     vec3 n2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
 
-                    float bumpAmt = 0.24 + uWindStrength * 0.14;
+                    float bumpAmt = 0.22 + uWindStrength * 0.13;
                     vec3 N = normalize(vec3(
                         (n1.x * 0.58 + n2.x * 0.42) * bumpAmt,
                         1.0,
@@ -636,45 +753,90 @@ export class Environment {
                     vec3 V = normalize(cameraPosition - vWorldPos);
                     vec3 L = normalize(uSunDir);
 
-                    // 2. Fresnel vật lý (nhìn xuống rõ phao/tăm; nhìn xiên phản chiếu bầu trời + rặng cây)
+                    // 2. Fresnel Schlick vật lý (nhìn xuống rõ phao/tăm; nhìn xiên phản chiếu bầu trời + rặng cây + đèn bờ Bắc)
                     float NdotV = max(dot(N, V), 0.001);
-                    float fresnel = 0.03 + 0.97 * pow(1.0 - NdotV, 4.0);
-                    float reflFactor = clamp(fresnel * mix(0.72, 0.46, uTurbidity), 0.04, 0.74);
+                    float fresnel = 0.028 + 0.972 * pow(1.0 - NdotV, 4.2);
+                    float reflFactor = clamp(fresnel * mix(0.76, 0.46, uTurbidity), 0.04, 0.78);
 
                     vec3 R = reflect(-V, N);
-                    float skyT = clamp(R.y * 1.4 + 0.08, 0.0, 1.0);
+                    float skyT = clamp(R.y * 1.38 + 0.08, 0.0, 1.0);
                     vec3 skyRefl = mix(uSkyHorizon, uSkyTop, sqrt(skyT));
                     float treeBand = smoothstep(0.22, 0.02, R.y) * smoothstep(-0.1, 0.05, R.y);
-                    skyRefl = mix(skyRefl, mix(vec3(0.06, 0.16, 0.09), vec3(0.02, 0.05, 0.06), uNightFactor), treeBand * 0.38);
+                    skyRefl = mix(skyRefl, mix(vec3(0.06, 0.17, 0.10), vec3(0.02, 0.05, 0.07), uNightFactor), treeBand * 0.40);
 
-                    // 3. Màu thân nước (nông ven bờ -> sâu giữa hồ)
+                    // 3. Màu thân nước + Tán xạ ngầm Ngọc Lục Bảo (Subsurface Scattering xuyên đỉnh sóng)
                     float edgeDist = min(max(0.0, uHalfSize.x - abs(vWorldPos.x)), max(0.0, uHalfSize.y - abs(vWorldPos.z)));
-                    float depthT = smoothstep(0.0, 11.0, edgeDist);
-                    vec3 bodyCol = mix(uWaterColor * 1.12, mix(uWaterColor, uDeepColor, 0.52), depthT);
+                    float depthT = smoothstep(0.0, 11.5, edgeDist);
+                    vec3 bodyCol = mix(uWaterColor * 1.14, mix(uWaterColor, uDeepColor, 0.55), depthT);
+                    float sss = pow(clamp(dot(V, -L) + N.y * 0.35, 0.0, 1.0), 3.0) * vWaveCrest * (1.0 - uTurbidity * 0.65) * (1.0 - uNightFactor);
+                    bodyCol += vec3(0.05, 0.34, 0.28) * sss * 0.42;
+
                     vec3 col = mix(bodyCol, skyRefl, reflFactor);
 
-                    // 4. Ánh nắng lấp lánh nhẹ GPU (tối ưu số mũ thấp + sắc nét)
+                    // 4. Lấp lánh Kim Cương Mặt Trời ban ngày & Ánh Trăng Bạc + Đèn Lồng Bờ Bắc ban đêm
                     vec3 H = normalize(L + V);
                     float NdotH = max(dot(N, H), 0.0);
-                    float specTight = pow(NdotH, 96.0) * 1.35;
-                    float specBroad = pow(NdotH, 20.0) * 0.18;
-                    float sunVis = mix(1.0, 0.25, uNightFactor) * (1.0 - uTurbidity * 0.35);
+                    float microSparkle = smoothstep(0.32, 0.85, n1.x * n2.y + 0.55);
+                    float specTight = pow(NdotH, 128.0) * (1.35 + microSparkle * 0.85);
+                    float specBroad = pow(NdotH, 22.0) * 0.17;
+                    float sunVis = (1.0 - uNightFactor) * (1.0 - uTurbidity * 0.35);
                     col += uSunColor * (specTight + specBroad) * sunVis;
 
-                    // 5. Viền bọt mỏng sát kè đá + sương mù chân trời
-                    float shoreFoam = smoothstep(0.55, 0.0, edgeDist) * 0.28;
-                    col = mix(col, mix(vec3(0.86, 0.94, 0.95), vec3(0.28, 0.38, 0.45), uNightFactor), shoreFoam);
+                    if (uNightFactor > 0.02) {
+                        vec3 moonDir = normalize(vec3(-0.34, 0.52, -0.78));
+                        vec3 Hm = normalize(moonDir + V);
+                        float moonSpec = pow(max(dot(N, Hm), 0.0), 72.0) * 0.65 + pow(max(dot(N, Hm), 0.0), 16.0) * 0.12;
+                        col += vec3(0.74, 0.88, 1.0) * moonSpec * uNightFactor * (1.0 - uTurbidity * 0.45);
+
+                        // Hắt bóng đèn lồng đỏ-vàng lung linh trên mặt nước sát Nhà Điều Hành bờ Bắc
+                        float clubDist = length(vec2(vWorldPos.x * 0.35, vWorldPos.z + uHalfSize.y - 2.5));
+                        float lanternShimmer = smoothstep(14.0, 1.5, clubDist) * (0.65 + 0.35 * sin(vWorldPos.z * 4.5 + n1.x * 5.0 + uTime * 3.0));
+                        col += vec3(1.0, 0.58, 0.22) * lanternShimmer * 0.26 * uNightFactor;
+                    }
+
+                    // 5. Gợn bọt sóng mềm vỗ nhẹ vào chân kè đá + hòa sương mù chân trời
+                    float waveLap = 0.5 + 0.5 * sin(vWorldPos.x * 1.4 + vWorldPos.z * 1.4 + uTime * 2.2 + n1.x * 2.5);
+                    float shoreFoam = smoothstep(0.62, 0.0, edgeDist) * (0.18 + 0.16 * waveLap);
+                    col = mix(col, mix(vec3(0.88, 0.95, 0.96), vec3(0.28, 0.38, 0.45), uNightFactor), shoreFoam);
 
                     float camDist = length(cameraPosition - vWorldPos);
-                    col = mix(col, uFogColor, smoothstep(135.0, 420.0, camDist) * 0.85);
+                    col = mix(col, uFogColor, smoothstep(140.0, 420.0, camDist) * 0.85);
 
-                    gl_FragColor = vec4(col, mix(0.88, 0.95, clamp(depthT * 0.7 + reflFactor * 0.35, 0.0, 1.0)));
+                    gl_FragColor = vec4(col, mix(0.89, 0.96, clamp(depthT * 0.7 + reflFactor * 0.35, 0.0, 1.0)));
                 }
             `
         });
     }
 
+    disposeLakeGroupResources() {
+        const sharedTextures = new Set([
+            this.woodTex, this.stoneTex, this.grassTex, this.barkTex,
+            this.foliageTex, this.willowTex, this.grassReedTex, this.cloudPuffTex,
+            this.riceLushTex, this.riceYoungTex, this.riceGoldTex,
+            this.concreteTex, this.asphaltTex
+        ]);
+        this.lakeGroup.traverse((obj) => {
+            if (obj.geometry) {
+                obj.geometry.dispose();
+            }
+            if (obj.material) {
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                mats.forEach((m) => {
+                    if (!m) return;
+                    if (m.map && !sharedTextures.has(m.map)) {
+                        m.map.dispose();
+                    }
+                    if (m.uniforms && m.uniforms.uNormalMap && m.uniforms.uNormalMap.value && !sharedTextures.has(m.uniforms.uNormalMap.value)) {
+                        m.uniforms.uNormalMap.value.dispose();
+                    }
+                    m.dispose();
+                });
+            }
+        });
+    }
+
     loadLake(lakeData) {
+        this.disposeLakeGroupResources();
         while (this.lakeGroup.children.length > 0) {
             this.lakeGroup.remove(this.lakeGroup.children[0]);
         }
@@ -684,11 +846,15 @@ export class Environment {
             if (lakeData.halfD) this.lakeHalfD = lakeData.halfD;
             this.gatePosition.set(-8.0, 0.42, this.lakeHalfD + 4.8);
         }
+        this.pavementMeshes = [];
         this.aerators = [];
         this.willowBranches = [];
         this.foamParticles = [];
         this.flyingBirds = [];
         this.tournamentFlags = [];
+        this.staffScoopNet = null;
+        this.staffTargetPos = null;
+        this.staffOnArrived = null;
 
         this.scene.fog = new THREE.FogExp2(0xdbeafe, 0.0022);
 
@@ -706,7 +872,7 @@ export class Environment {
         // 1. MẶT NƯỚC HỒ THỰC TẾ TỐI ƯU HIỆU NĂNG (GLSL SHADER NHẸ MƯỢT: SÓNG GERSTNER + 2 LỚP NORMAL MAP + PHẢN CHIẾU FRESNEL)
         const waterW = this.lakeHalfW * 2;
         const waterD = this.lakeHalfD * 2;
-        const waterGeo = new THREE.PlaneGeometry(waterW, waterD, 36, 26);
+        const waterGeo = new THREE.PlaneGeometry(waterW, waterD, 48, 32);
         this.waterNormalTex = createWaterNormalTexture();
         this.waterNormalTex.wrapS = THREE.RepeatWrapping;
         this.waterNormalTex.wrapT = THREE.RepeatWrapping;
@@ -1983,18 +2149,33 @@ export class Environment {
             if (onArrivedCallback) onArrivedCallback();
             return;
         }
-        // Đặt nhân viên xuất phát ở đường dạo cách bến người chơi ~7.5m để người chơi nhìn thấy nhân viên đi bộ lại gần thu vé
-        const approachOffset = spotPos.x >= 0 ? -7.2 : 7.2;
-        const startX = THREE.MathUtils.clamp(spotPos.x + approachOffset, -this.lakeHalfW - 2, this.lakeHalfW + 2);
-        const startZ = spotPos.z > 0 ? (this.lakeHalfD + 3.1) : (spotPos.z < -40 ? (-this.lakeHalfD - 3.1) : spotPos.z);
-        this.walkingStaff.position.set(startX, 0.44, startZ);
+        const hw = this.lakeHalfW;
+        const hd = this.lakeHalfD;
+        const distNS = Math.abs(Math.abs(spotPos.z) - (hd - 4.0));
+        const distEW = Math.abs(Math.abs(spotPos.x) - (hw - 4.0));
 
-        // Điểm dừng ngay cạnh thùng câu của người chơi
-        this.staffTargetPos = new THREE.Vector3(
-            spotPos.x + (spotPos.x >= 0 ? -1.65 : 1.65),
-            0.44,
-            spotPos.z + (spotPos.z > 0 ? 1.8 : -1.8)
-        );
+        if (distEW < distNS && Math.abs(spotPos.x) > hw - 10) {
+            // Bến nằm ở Bờ Đông hoặc Bờ Tây
+            const roadX = spotPos.x >= 0 ? (hw + 3.0) : (-hw - 3.0);
+            const startZ = THREE.MathUtils.clamp(spotPos.z + (spotPos.z >= 0 ? -7.0 : 7.0), -hd - 2, hd + 2);
+            this.walkingStaff.position.set(roadX, 0.44, startZ);
+            this.staffTargetPos = new THREE.Vector3(
+                spotPos.x + (spotPos.x >= 0 ? 1.8 : -1.8),
+                0.44,
+                spotPos.z + (spotPos.z >= 0 ? -1.4 : 1.4)
+            );
+        } else {
+            // Bến nằm ở Bờ Nam hoặc Bờ Bắc
+            const approachOffset = spotPos.x >= 0 ? -7.2 : 7.2;
+            const startX = THREE.MathUtils.clamp(spotPos.x + approachOffset, -hw - 2, hw + 2);
+            const startZ = spotPos.z >= 0 ? (hd + 3.1) : (-hd - 3.1);
+            this.walkingStaff.position.set(startX, 0.44, startZ);
+            this.staffTargetPos = new THREE.Vector3(
+                spotPos.x + (spotPos.x >= 0 ? -1.65 : 1.65),
+                0.44,
+                spotPos.z + (spotPos.z >= 0 ? 1.8 : -1.8)
+            );
+        }
         this.staffOnArrived = onArrivedCallback;
         this.staffWaitAtSpotTimer = 0;
         if (this.staffScoopNet) this.staffScoopNet.visible = false;
@@ -2341,57 +2522,71 @@ export class Environment {
 
     createPiersAndPegs() {
         // 32 CHỖ NGỒI CÂU ĐÀI RỘNG RÃI BỐ TRÍ ĐỀU QUANH CẢ 4 BỜ HỒ (12 Bờ Nam + 12 Bờ Bắc + 4 Cuối Hồ Đông + 4 Đầu Hồ Tây)
+        // Tự động căn chỉnh khít 100% vào kè đá theo đúng kích thước riêng (lakeHalfW x lakeHalfD) của từng hồ!
         this.fishingSpots = [];
         let spotNum = 1;
         const pad2 = (n) => String(n).padStart(2, '0');
+        const hw = this.lakeHalfW;
+        const hd = this.lakeHalfD;
+        const southZ = Number((hd - 4.0).toFixed(1));
+        const northZ = Number((-(hd - 4.0)).toFixed(1));
+        const eastX = Number((hw - 4.0).toFixed(1));
+        const westX = Number((-(hw - 4.0)).toFixed(1));
+        const spanX = Math.max(58, hw - 14.0);
+        const sideZList = [
+            Number((-hd * 0.55).toFixed(1)),
+            Number((-hd * 0.18).toFixed(1)),
+            Number((hd * 0.18).toFixed(1)),
+            Number((hd * 0.55).toFixed(1))
+        ];
 
-        // 12 BẾN BỜ NAM (x: -70 -> +70, z = 18.0)
+        // 12 BẾN BỜ NAM
         for (let i = 0; i < 12; i++) {
-            const x = Number((-70 + (140 / 11) * i).toFixed(1));
-            const zone = x >= 35 ? 'Cuối Hồ Nam' : (x <= -35 ? 'Đầu Hồ Nam' : 'Giữa Bờ Nam');
+            const x = Number((-spanX + ((spanX * 2) / 11) * i).toFixed(1));
+            const zone = x >= spanX * 0.5 ? 'Cuối Hồ Nam' : (x <= -spanX * 0.5 ? 'Đầu Hồ Nam' : 'Giữa Bờ Nam');
             this.fishingSpots.push({
                 id: `spot_${spotNum}`,
                 name: `Bến #${pad2(spotNum)} (${zone})`,
-                desc: x >= 35 ? 'Gần vùng Cuối Hồ — hay có cá cũ >5 ngày tụ tăm săn Ốc/Ngô' : 'Bờ Nam nhìn trực diện sang bờ Bắc, tầm đánh thoáng đẹp',
-                pos: new THREE.Vector3(x, 0.1, 18.0),
-                targetLook: new THREE.Vector3(x, 0, -22)
+                desc: x >= spanX * 0.5 ? 'Gần vùng Cuối Hồ — hay có cá cũ >5 ngày tụ tăm săn Ốc/Ngô' : 'Bờ Nam nhìn trực diện sang bờ Bắc, tầm đánh thoáng đẹp',
+                pos: new THREE.Vector3(x, 0.1, southZ),
+                targetLook: new THREE.Vector3(x, 0, -hd)
             });
             spotNum++;
         }
 
-        // 4 BẾN BỜ ĐÔNG — CUỐI HỒ SĂN CÁ CŨ / TRẮM ĐEN / CHÉP LỢN (x = 81.0, z: -12, -4, +4, +12)
-        [-12, -4, 4, 12].forEach((z) => {
+        // 4 BẾN BỜ ĐÔNG — CUỐI HỒ SĂN CÁ CŨ / TRẮM ĐEN / CHÉP LỢN
+        sideZList.forEach((z) => {
             this.fishingSpots.push({
                 id: `spot_${spotNum}`,
                 name: `Bến #${pad2(spotNum)} (Cuối Hồ Đông)`,
                 desc: 'Điểm nóng Cuối Hồ: Cá cũ >5 ngày tụ đàn cày tăm dày đặc, chuyên Hố Đấu săn Trắm Đen & Chép Lợn!',
-                pos: new THREE.Vector3(81.0, 0.1, z),
+                pos: new THREE.Vector3(eastX, 0.1, z),
                 targetLook: new THREE.Vector3(-20, 0, z)
             });
             spotNum++;
         });
 
-        // 12 BẾN BỜ BẮC (x: +70 -> -70, z = -18.0)
+        // 12 BẾN BỜ BẮC
         for (let i = 0; i < 12; i++) {
-            const x = Number((70 - (140 / 11) * i).toFixed(1));
-            const zone = x >= 35 ? 'Cuối Hồ Bắc VIP' : (x <= -35 ? 'Đầu Hồ Bắc' : 'Giữa Bờ Bắc');
+            const x = Number((spanX - ((spanX * 2) / 11) * i).toFixed(1));
+            const zone = x >= spanX * 0.5 ? 'Cuối Hồ Bắc VIP' : (x <= -spanX * 0.5 ? 'Đầu Hồ Bắc' : 'Giữa Bờ Bắc');
             this.fishingSpots.push({
                 id: `spot_${spotNum}`,
                 name: `Bến #${pad2(spotNum)} (${zone})`,
-                desc: x >= 35 ? 'Bờ Bắc Cuối Hồ gần nhà lán bồi cá & ổ cá cũ' : 'Bờ Bắc mát mẻ, nhìn rõ toàn bộ cần thủ bờ Nam',
-                pos: new THREE.Vector3(x, 0.1, -18.0),
-                targetLook: new THREE.Vector3(x, 0, 22)
+                desc: x >= spanX * 0.5 ? 'Bờ Bắc Cuối Hồ gần nhà lán bồi cá & ổ cá cũ' : 'Bờ Bắc mát mẻ, nhìn rõ toàn bộ cần thủ bờ Nam',
+                pos: new THREE.Vector3(x, 0.1, northZ),
+                targetLook: new THREE.Vector3(x, 0, hd)
             });
             spotNum++;
         }
 
-        // 4 BẾN BỜ TÂY — ĐẦU HỒ (x = -81.0, z: -12, -4, +4, +12)
-        [-12, -4, 4, 12].forEach((z) => {
+        // 4 BẾN BỜ TÂY — ĐẦU HỒ
+        sideZList.forEach((z) => {
             this.fishingSpots.push({
                 id: `spot_${spotNum}`,
                 name: `Bến #${pad2(spotNum)} (Đầu Hồ Tây)`,
                 desc: 'Bóng liễu rủ mát rượi đầu hồi phía Tây, cá đi tuần ven bờ rất đều',
-                pos: new THREE.Vector3(-81.0, 0.1, z),
+                pos: new THREE.Vector3(westX, 0.1, z),
                 targetLook: new THREE.Vector3(20, 0, z)
             });
             spotNum++;
@@ -2826,6 +3021,23 @@ export class Environment {
                 const targetRain = this.weather === 'RAINY' ? 1.0 : (this.weather === 'CLOUDY' ? 0.55 : 0.0);
                 u.uRainFactor.value += (targetRain - u.uRainFactor.value) * lerpWeather;
             }
+            if (u.uNightFactor) {
+                const targetSkyNight = isNight ? 1.0 : (isSunset ? 0.22 : 0.0);
+                u.uNightFactor.value += (targetSkyNight - u.uNightFactor.value) * lerpWeather;
+            }
+            if (u.sunDir && this.sunLight) {
+                u.sunDir.value.copy(this.sunLight.position);
+            }
+        }
+
+        // Cập nhật Đàn Đom Đóm Lập Lòe Ven Hồ từ chập tối 17:30 tới sáng sớm 05:45 (khi không mưa rào)
+        if (this.firefliesPoints && this.firefliesMaterial) {
+            const wantFireflies = (isNight || h >= 17.4) && this.weather !== 'RAINY';
+            const curVis = this.firefliesMaterial.uniforms.uVisibility.value;
+            const nextVis = THREE.MathUtils.lerp(curVis, wantFireflies ? 0.92 : 0.0, Math.min(1, delta * 2.0));
+            this.firefliesMaterial.uniforms.uVisibility.value = nextVis;
+            this.firefliesMaterial.uniforms.uTime.value += delta;
+            this.firefliesPoints.visible = nextVis > 0.02;
         }
 
         if (this.cloudSpriteMaterials && this.cloudSpriteMaterials.length > 0) {

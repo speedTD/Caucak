@@ -1,31 +1,60 @@
 // Canvas Procedural Textures, Alpha Foliage Maps & Normal Maps cho đồ họa 3D chân thực
 import * as THREE from 'three';
 
-// 1. Tạo Water Normal Map động cho sóng nước lượn lăn tăn phản chiếu ánh sáng
+function applyCrispAlbedoSettings(texture) {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+}
+
+// 1. Tạo Water Normal Map động LIỀN MẠCH 100% (Periodic Seamless 2π) cho sóng nước lượn lăn tăn không vết ghép ô!
 export function createWaterNormalTexture() {
+    const size = 512;
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
+    canvas.width = size;
+    canvas.height = size;
     const ctx = canvas.getContext('2d');
 
-    const imgData = ctx.createImageData(512, 512);
+    const imgData = ctx.createImageData(size, size);
     const data = imgData.data;
+    const TAU = Math.PI * 2;
 
-    for (let y = 0; y < 512; y++) {
-        for (let x = 0; x < 512; x++) {
-            const nx = x / 512;
-            const ny = y / 512;
-            const wave1 = Math.sin(nx * 28 + ny * 22) * 0.45;
-            const wave2 = Math.cos(nx * 54 - ny * 46) * 0.30;
-            const wave3 = Math.sin((nx + ny) * 84) * 0.15;
-            const wave4 = Math.cos((nx - ny) * 120) * 0.10;
-            const height = wave1 + wave2 + wave3 + wave4;
+    for (let y = 0; y < size; y++) {
+        const ny = y / size;
+        for (let x = 0; x < size; x++) {
+            const nx = x / size;
 
-            const r = Math.floor((Math.sin(height * Math.PI) * 0.5 + 0.5) * 255);
-            const g = Math.floor((Math.cos(height * Math.PI) * 0.5 + 0.5) * 255);
-            const b = 242;
+            // Tần số nguyên bội của 2*PI đảm bảo biên trái-phải & trên-dưới khớp nhau tuyệt đối 100%
+            const a1 = (nx * 3 + ny * 2) * TAU;
+            const a2 = (nx * 5 - ny * 4) * TAU;
+            const a3 = (nx * 9 + ny * 7) * TAU;
+            const a4 = (nx * 14 - ny * 11) * TAU;
+            const a5 = (nx * 21 + ny * 17) * TAU;
 
-            const idx = (y * 512 + x) * 4;
+            // Đạo hàm giải tích (dh/dx, dh/dy) cho pháp tuyến sóng nước mượt mà chuẩn vật lý
+            const dhdx =
+                Math.cos(a1) * 3 * 0.16 -
+                Math.sin(a2) * 5 * 0.10 +
+                Math.cos(a3) * 9 * 0.048 -
+                Math.sin(a4) * 14 * 0.026 +
+                Math.cos(a5) * 21 * 0.013;
+
+            const dhdy =
+                Math.cos(a1) * 2 * 0.16 +
+                Math.sin(a2) * 4 * 0.10 +
+                Math.cos(a3) * 7 * 0.048 +
+                Math.sin(a4) * 11 * 0.026 +
+                Math.cos(a5) * 17 * 0.013;
+
+            const len = Math.hypot(dhdx, dhdy, 1.0);
+            const r = Math.floor(((-dhdx / len) * 0.5 + 0.5) * 255);
+            const g = Math.floor(((-dhdy / len) * 0.5 + 0.5) * 255);
+            const b = Math.floor(((1.0 / len) * 0.5 + 0.5) * 255);
+
+            const idx = (y * size + x) * 4;
             data[idx] = r;
             data[idx + 1] = g;
             data[idx + 2] = b;
@@ -37,6 +66,7 @@ export function createWaterNormalTexture() {
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
     texture.repeat.set(12, 12);
     return texture;
 }
@@ -74,7 +104,7 @@ export function createTreeBarkTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(2, 2);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 3. Tạo Texture Chùm Lá Cây Chi Tiết Có Alpha (Individual Leaf Cluster Texture)
@@ -133,7 +163,7 @@ export function createFoliageClusterTexture() {
     }
 
     const texture = new THREE.CanvasTexture(canvas);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 4. Tạo Texture Dải Lá Liễu Rủ Mảnh Đung Đưa (Weeping Willow Fronds RGBA)
@@ -172,7 +202,7 @@ export function createWillowFrondTexture() {
     }
 
     const texture = new THREE.CanvasTexture(canvas);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 5. Tạo Texture Bụi Cỏ Dại & Bông Lau Ven Hồ (Grass & Reed Billboards RGBA)
@@ -208,7 +238,7 @@ export function createGrassReedTexture() {
     }
 
     const texture = new THREE.CanvasTexture(canvas);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 6. Tạo Texture ván gỗ sàn câu đài (Weathered Wood Planks)
@@ -255,7 +285,7 @@ export function createWoodDeckTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(2, 3);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 7. Tạo Texture Kè Đá Hộc / Bê Tông Bờ Hồ Dịch Vụ
@@ -289,7 +319,7 @@ export function createStoneWallTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(24, 1);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 8. Tạo Texture Thảm Cỏ Tự Nhiên Quanh Hồ
@@ -315,7 +345,7 @@ export function createGrassGroundTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(22, 22);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 9. Tạo Texture Vân Carbon Xoắn Chéo X-Toray 46T Sắc Nét (Nền sáng trung tính để nhân chuẩn màu Sơn Lóng VertexColors)
@@ -377,7 +407,7 @@ export function createCarbonWeaveTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(2, 16);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 10. Tạo Texture Cuốn Cán Cần Đài Chỉ Dù Xoắn & Màng Co Nhiệt Chống Trượt Cao Cấp
@@ -426,7 +456,7 @@ export function createRodGripTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(1, 3);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 export function createFarShorePanoramaTexture() {
@@ -579,8 +609,7 @@ export function createFloatBodyTexture(shape = 'DIAMOND') {
     ctx.fillText(p.spec, 256, 428);
 
     const texture = new THREE.CanvasTexture(canvas);
-    texture.needsUpdate = true;
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 12. Tạo Texture Đám Mây Bồng Bềnh Tự Nhiên (Volumetric Cumulus Cloud Puff - Viền mờ mềm mại, đỉnh trắng nắng, đáy xám bạc)
@@ -626,8 +655,7 @@ export function createSoftCloudPuffTexture() {
     ctx.globalCompositeOperation = 'source-over';
 
     const texture = new THREE.CanvasTexture(canvas);
-    texture.needsUpdate = true;
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 14. Tạo Texture Nền Bê Tông Xoa Phẳng Đổ Mẻ Có Khe Co Giãn & Vệt Cát Bụi Hồ Câu
@@ -680,7 +708,7 @@ export function createConcreteGroundTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(16, 16);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 15. Tạo Texture Mặt Đường Thảm Nhựa Đường Asphalt (Atphan) Màu Xám Đen Nhám Có Vạch Sơn Vàng/Trắng
@@ -722,7 +750,7 @@ export function createAsphaltRoadTexture() {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(16, 2);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 // 16. Tạo Texture Ruộng Lúa Quê Việt Nam Đa Dạng Các Thời Kỳ (Xanh Mướt, Mạ Non & Chín Vàng)
@@ -782,7 +810,7 @@ export function createRicePaddyFieldTexture(stage = 'LUSH_GREEN') {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(12, 12);
-    return texture;
+    return applyCrispAlbedoSettings(texture);
 }
 
 

@@ -500,21 +500,25 @@ export class NetworkManager {
         this.eventCallbacks.forEach(cb => cb(data));
     }
 
-    initSimulatedOnlineAnglers() {
+    initSimulatedOnlineAnglers(lake = null) {
         while (this.remoteGroup.children.length > 0) {
             this.remoteGroup.remove(this.remoteGroup.children[0]);
         }
         this.remotePlayers.clear();
 
-        // CHỈ ĐỂ DUY NHẤT 1 BOT NGỒI CÂU MẪU — CHỪA TOÀN BỘ 15 BẾN CÒN LẠI CHO NGƯỜI CHƠI THẬT ONLINE!
+        this.lakeHalfW = (lake && lake.halfW) ? lake.halfW : 85;
+        this.lakeHalfD = (lake && lake.halfD) ? lake.halfD : 22;
+
+        // CHỈ ĐỂ DUY NHẤT 1 BOT NGỒI CÂU MẪU — CHỪA TOÀN BỘ CÁC BẾN CÒN LẠI CHO NGƯỜI CHƠI THẬT ONLINE!
+        const northPierZ = -(this.lakeHalfD - 2.2);
         const botsConfig = [
             {
                 id: 'angler_bot_01',
                 name: '🤖 Bác Bảo Chép Củ (Bot)',
                 x: 42.0,
-                z: -20.0,
+                z: northPierZ,
                 lookX: 42.0,
-                lookZ: 0,
+                lookZ: this.lakeHalfD,
                 umbrellaColor: 0x0ea5e9,
                 shirtColor: 0x0284c7,
                 sleeveColor: 0xf8fafc,
@@ -562,12 +566,15 @@ export class NetworkManager {
 
     // Đưa tất cả cần thủ NPC ra đứng chờ trước Cổng Hồ Câu lúc 05:55 sáng (trước khi Chủ Hồ mở cửa)
     gatherAnglersAtGate() {
+        const hd = this.lakeHalfD || 22;
+        const gateDoorZ = hd + 4.8;
         let idx = 0;
         this.remotePlayers.forEach(bot => {
             const gateX = -10.4 + idx * 1.65;
-            const gateZ = 61.2 + (idx % 2) * 0.85;
+            const gateZ = gateDoorZ + 2.4 + (idx % 2) * 0.85;
             bot.x = gateX;
             bot.z = gateZ;
+            bot.rushStage = 0;
             bot.state = 'WAITING_AT_GATE';
             bot.standAmount = 1.0;
             bot.bendFactor = 0.0;
@@ -576,7 +583,7 @@ export class NetworkManager {
 
             const group = bot.meshGroup;
             group.position.set(gateX, 0.28, gateZ);
-            group.lookAt(-8.0, 0.28, 56.0);
+            group.lookAt(-8.0, 0.28, gateDoorZ);
 
             if (group.userData.pierPropsGroup) {
                 group.userData.pierPropsGroup.visible = false;
@@ -1303,41 +1310,58 @@ export class NetworkManager {
                 botWaterSpray.visible = false;
                 botNetGroup.visible = false;
 
-                // Đường chạy dọc bờ Nam rồi rẽ sang bờ Đông/Tây tới đúng bến câu
-                let wpX = bot.pierX;
-                let wpZ = bot.pierZ;
-                if (Math.abs(bot.z - bot.pierZ) > 6.0 && Math.abs(bot.x - bot.pierX) > 4.0) {
-                    wpX = bot.pierX;
-                    wpZ = 56.5; // Chạy dọc đường bờ Nam trước rồi mới rẽ dọc bờ Đông/Tây
-                }
-                const dx = wpX - bot.x;
-                const dz = wpZ - bot.z;
-                const dist = Math.hypot(dx, dz);
-                const runSpeed = 16.5;
+                // Lộ trình chạy vòng theo đường dạo ven bờ (Bờ Nam -> Bờ Đông/Tây -> Bờ Bắc -> Bến Câu)
+                const hw = this.lakeHalfW || 85;
+                const hd = this.lakeHalfD || 22;
+                const southRoadZ = hd + 2.8;
+                const northRoadZ = -(hd + 2.8);
+                const sideX = bot.pierX >= 0 ? (hw + 2.8) : -(hw + 2.8);
 
-                if (dist > 0.65) {
-                    const step = Math.min(dist, runSpeed * delta);
-                    bot.x += (dx / dist) * step;
-                    bot.z += (dz / dist) * step;
-                    group.position.set(bot.x, 0.28, bot.z);
-                    group.lookAt(wpX, 0.28, wpZ);
-                    this.updateAnglerBadge(
-                        group,
-                        `🏃 ${bot.name}`,
-                        `Đang chạy chỗ chiếm bến câu đẹp...`,
-                        '#10b981'
-                    );
-                } else if (Math.hypot(bot.pierX - bot.x, bot.pierZ - bot.z) > 0.65) {
-                    const dx2 = bot.pierX - bot.x;
-                    const dz2 = bot.pierZ - bot.z;
-                    const dist2 = Math.hypot(dx2, dz2);
-                    const step2 = Math.min(dist2, runSpeed * delta);
-                    bot.x += (dx2 / dist2) * step2;
-                    bot.z += (dz2 / dist2) * step2;
-                    group.position.set(bot.x, 0.28, bot.z);
-                    group.lookAt(bot.pierX, 0.28, bot.pierZ);
+                if (!bot.rushWaypoints) {
+                    const wps = [];
+                    if (bot.z > southRoadZ + 0.5) {
+                        wps.push({ x: bot.x, z: southRoadZ });
+                    }
+                    if (bot.pierZ < 0 && bot.z > 0) {
+                        wps.push({ x: sideX, z: southRoadZ });
+                        wps.push({ x: sideX, z: northRoadZ });
+                        wps.push({ x: bot.pierX, z: northRoadZ });
+                    } else if (Math.abs(bot.pierZ) < hd - 6) {
+                        wps.push({ x: sideX, z: southRoadZ });
+                        wps.push({ x: sideX, z: bot.pierZ });
+                    } else {
+                        wps.push({ x: bot.pierX, z: bot.pierZ > 0 ? southRoadZ : northRoadZ });
+                    }
+                    wps.push({ x: bot.pierX, z: bot.pierZ });
+                    bot.rushWaypoints = wps;
+                    bot.rushStage = 0;
+                }
+
+                const curStage = bot.rushStage || 0;
+                const runSpeed = 18.5;
+                if (curStage < bot.rushWaypoints.length) {
+                    const wp = bot.rushWaypoints[curStage];
+                    const dx = wp.x - bot.x;
+                    const dz = wp.z - bot.z;
+                    const dist = Math.hypot(dx, dz);
+                    if (dist > 0.55) {
+                        const step = Math.min(dist, runSpeed * delta);
+                        bot.x += (dx / dist) * step;
+                        bot.z += (dz / dist) * step;
+                        group.position.set(bot.x, 0.28, bot.z);
+                        group.lookAt(wp.x, 0.28, wp.z);
+                        this.updateAnglerBadge(
+                            group,
+                            `🏃 ${bot.name}`,
+                            `Đang chạy vòng bờ chiếm bến đẹp...`,
+                            '#10b981'
+                        );
+                    } else {
+                        bot.rushStage = curStage + 1;
+                    }
                 } else {
-                    // Đã chạy tới bến câu -> Hạ thùng, cắm ô dù, ngồi câu!
+                    // Đã chạy tới bến câu -> Hạ thùng, ngồi câu!
+                    bot.rushWaypoints = null;
                     bot.x = bot.pierX;
                     bot.z = bot.pierZ;
                     group.position.set(bot.pierX, 0.25, bot.pierZ);

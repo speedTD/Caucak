@@ -613,7 +613,8 @@ export class FishingGameplay {
         this.fpvRig.add(this.fishingBoxGroup);
 
         // 2C. Ô CHE NẮNG CÂU ĐÀI 3D VÒM PARABOL 12 MÚI + 12 NAN SỢI THỦY TINH + DIỀM RỦ + KHỚP LÒ XO NGHIÊNG CỔ Ô (PHÍM O)
-        this.umbrellaPose = 'OPEN'; // 'OPEN' | 'TILT' | 'FOLD'
+        // Mặc định GẬP GỌN ('FOLD') khi mới vào bến để tầm nhìn bầu trời & mặt hồ thoáng rộng 100% không vướng mắt!
+        this.umbrellaPose = 'FOLD'; // 'OPEN' | 'TILT' | 'FOLD'
         this.umbrellaGroup = new THREE.Group();
 
         this.umbrellaCanopyMat = new THREE.MeshStandardMaterial({
@@ -753,7 +754,7 @@ export class FishingGameplay {
 
         this.umbrellaHeadPivot.add(this.umbrellaCanopyHolder);
         this.umbrellaGroup.add(this.umbrellaHeadPivot);
-        this.umbrellaGroup.visible = true; // Có sẵn Ô che nắng 1.8m từ Lv.1 (bấm O để Nghiêng/Gập tùy ý!)
+        this.umbrellaGroup.visible = false; // Mặc định gập gọn cho thoáng tầm nhìn (bấm O để Mở / Nghiêng tùy ý!)
         this.fpvRig.add(this.umbrellaGroup);
 
         // 2D. RỌNG CÁ NGÂM NƯỚC ĐA ĐAI NỔI (Vành hợp kim Anod xanh + Khớp cắm bờ + 3 Vòng đai giữ form dưới nước)
@@ -2697,15 +2698,24 @@ export class FishingGameplay {
         this.bubbleSystem.spawnFishNearSpot(baitSpotX, baitSpotZ);
     }
 
-    standUp() {
-        if (this.state === FISHING_STATES.FIGHTING) return false;
+    standUp(force = false) {
+        if (!force && this.state === FISHING_STATES.FIGHTING) return false;
         soundManager.stopLineSingLoop();
         this.updateFloatLedGlow(false);
         this.bubbleSystem.clearHookBaitTarget();
+        this.hookedFish = null;
+        this.lineTension = 0;
+        this.currentBendDown = 0.02;
+        this.currentBendSide = 0;
+        this.stakeHazard = null;
         this.state = FISHING_STATES.ROAM;
         this.tpvBlend = 0;
         this.tpvCamInitialized = false;
         this.hasSeatAnchor = false;
+        if (this.camera) {
+            this.camera.fov = this.normalFov || 68;
+            this.camera.updateProjectionMatrix();
+        }
         if (this.fpvArmGroup) this.fpvArmGroup.visible = true;
         if (this.tpvAnglerGroup) this.tpvAnglerGroup.visible = false;
         if (this.umbrellaGroup) this.umbrellaGroup.position.set(0, 0, 0);
@@ -2717,8 +2727,23 @@ export class FishingGameplay {
         this.fishingLine.visible = false;
         this.fish3DGroup.visible = false;
         this.waterEntrySpray.visible = false;
+        if (this.vWakeGroup) this.vWakeGroup.visible = false;
+        this.hideAllWaterSpray();
         this.landingNetGroup.visible = false;
         return true;
+    }
+
+    forceResetForLakeChange() {
+        if (this.groundBaitProjectiles && this.groundBaitProjectiles.length > 0) {
+            for (let i = 0; i < this.groundBaitProjectiles.length; i++) {
+                const prj = this.groundBaitProjectiles[i];
+                if (prj && prj.mesh) this.scene.remove(prj.mesh);
+            }
+            this.groundBaitProjectiles = [];
+        }
+        this.groundBaitsCastCount = 0;
+        this.rodTipDipped = false;
+        this.standUp(true);
     }
 
     // Đồng bộ trực quan 3D Khay Mồi theo đúng Loại Mồi (Cám Vê / Ốc Xoắn / Hạt Ngô Vàng) & Số Lượng Mồi Vê Còn Lại!
@@ -4864,6 +4889,29 @@ export class FishingGameplay {
             }
         }
 
+        // Luôn cập nhật nắm mồi xả đang bay & hạt nước bắn tung tóe kể cả khi người chơi vừa đứng dậy đi dạo!
+        if (this.groundBaitProjectiles && this.groundBaitProjectiles.length > 0) {
+            for (let i = this.groundBaitProjectiles.length - 1; i >= 0; i--) {
+                const prj = this.groundBaitProjectiles[i];
+                prj.elapsed += delta;
+                const p = Math.min(1.0, prj.elapsed / prj.duration);
+                prj.mesh.position.lerpVectors(prj.start, prj.end, p);
+                prj.mesh.position.y += Math.sin(p * Math.PI) * 1.15;
+                prj.mesh.rotation.x += delta * 6.5;
+                prj.mesh.rotation.z += delta * 4.2;
+
+                if (p >= 1.0) {
+                    this.scene.remove(prj.mesh);
+                    soundManager.playWaterSplash(0.88);
+                    this.bubbleSystem.spawnRipple(prj.end.x, prj.end.z, 1.35);
+                    this.spawnWaterSprayBurst(prj.end.x, prj.end.z, 7, 1.75, 1.05);
+                    this.bubbleSystem.addGroundBaitSpot(prj.end.x, prj.end.z, prj.baitData);
+                    this.groundBaitProjectiles.splice(i, 1);
+                }
+            }
+        }
+        this.updateWaterSprayDrops(delta);
+
         if (!this.fpvRig.visible) return;
 
         // 0. Đồng bộ mỏ neo ghế ngồi từ Camera (do PlayerController vừa cập nhật đầu frame) & Nội suy góc nhìn thứ 3 (TPV)
@@ -5046,31 +5094,6 @@ export class FishingGameplay {
             this.nightLampBeamMesh.visible = lampOn;
             this.nightLampLensMat.color.setHex(lampOn ? 0x38bdf8 : 0x1e293b);
         }
-
-        // 1C. Cập nhật các Nắm Mồi Xả 3D đang bay vòng cung ra ổ câu
-        if (this.groundBaitProjectiles && this.groundBaitProjectiles.length > 0) {
-            for (let i = this.groundBaitProjectiles.length - 1; i >= 0; i--) {
-                const prj = this.groundBaitProjectiles[i];
-                prj.elapsed += delta;
-                const p = Math.min(1.0, prj.elapsed / prj.duration);
-                prj.mesh.position.lerpVectors(prj.start, prj.end, p);
-                prj.mesh.position.y += Math.sin(p * Math.PI) * 1.15;
-                prj.mesh.rotation.x += delta * 6.5;
-                prj.mesh.rotation.z += delta * 4.2;
-
-                if (p >= 1.0) {
-                    this.scene.remove(prj.mesh);
-                    soundManager.playWaterSplash(0.88);
-                    this.bubbleSystem.spawnRipple(prj.end.x, prj.end.z, 1.35);
-                    this.spawnWaterSprayBurst(prj.end.x, prj.end.z, 7, 1.75, 1.05);
-                    this.bubbleSystem.addGroundBaitSpot(prj.end.x, prj.end.z, prj.baitData);
-                    this.groundBaitProjectiles.splice(i, 1);
-                }
-            }
-        }
-
-        // Luôn cập nhật vật lý rơi xuống mặt nước của các giọt bắn tung tóe (tránh bị treo đơ trên không trung khi xả ổ!)
-        this.updateWaterSprayDrops(delta);
 
         // 1D. Cập nhật đàn Cá 3D bơi lượn & vẫy đuôi bên trong Rọng Cá Ngâm Nước
         if (this.keepnetFishList && this.keepnetFishList.length > 0) {

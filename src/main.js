@@ -40,11 +40,11 @@ class GameApp {
 
         this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.08;
+        this.renderer.toneMappingExposure = 1.10;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.autoClear = false;
         this.container.appendChild(this.renderer.domElement);
@@ -147,6 +147,12 @@ class GameApp {
 
     loadLake(lake) {
         this.currentLake = lake;
+        if (this.gameplay && typeof this.gameplay.forceResetForLakeChange === 'function') {
+            this.gameplay.forceResetForLakeChange();
+        }
+        if (this.player) {
+            this.player.setSeated(false);
+        }
         this.environment.loadLake(lake);
         this.gameplay.currentLake = lake;
         if (this.ui && this.ui.lakeOps) {
@@ -156,7 +162,7 @@ class GameApp {
         if (this.bubbleSystem && typeof this.bubbleSystem.configureForLake === 'function') {
             this.bubbleSystem.configureForLake(lake, currentWorldDay);
         }
-        this.network.initSimulatedOnlineAnglers();
+        this.network.initSimulatedOnlineAnglers(lake);
         if (this.network && typeof this.network.joinLakeRoom === 'function') {
             this.network.joinLakeRoom(lake.id, lake.name);
         }
@@ -238,8 +244,11 @@ class GameApp {
             }
         });
 
-        // Xử lý chuột trái trên Canvas
+        // Xử lý chuột trái trên Canvas (Bỏ qua nếu đang mở Modal / Cửa sổ chặn giao diện)
         this.renderer.domElement.addEventListener('mousedown', (e) => {
+            if (this.ui && typeof this.ui.hasOpenBlockingOverlay === 'function' && this.ui.hasOpenBlockingOverlay()) {
+                return;
+            }
             if (e.button === 0) {
                 if (this.gameplay.state === FISHING_STATES.SEATED || this.gameplay.state === FISHING_STATES.LANDED) {
                     this.ui.handleAttemptCast();
@@ -365,6 +374,14 @@ class GameApp {
             if (this.environment && this.environment.morningMistGroup && this.environment.morningMistGroup.visible) {
                 this.environment.morningMistGroup.visible = false;
                 hiddenFoams.push(this.environment.morningMistGroup);
+            }
+            if (this.environment && this.environment.rainSystem && this.environment.rainSystem.visible) {
+                this.environment.rainSystem.visible = false;
+                hiddenFoams.push(this.environment.rainSystem);
+            }
+            if (this.environment && this.environment.firefliesPoints && this.environment.firefliesPoints.visible) {
+                this.environment.firefliesPoints.visible = false;
+                hiddenFoams.push(this.environment.firefliesPoints);
             }
             if (this.gameplay && Array.isArray(this.gameplay.waterSprayDrops)) {
                 for (let i = 0; i < this.gameplay.waterSprayDrops.length; i++) {

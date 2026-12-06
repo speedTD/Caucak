@@ -524,7 +524,7 @@ export class UIManager {
                     <button class="btn-action-sub btn-ground" id="btn-act-ground">🥣 XẢ Ổ (F)</button>
                     <button class="btn-action-sub btn-dip" id="btn-act-dip" title="Dìm đọt cần ngập 15-20cm dưới mặt nước chống gió Đông Bắc tạt dây trôi phao (Phím V)">🌊 DÌM ĐỌT (V)</button>
                     <button class="btn-action-sub btn-rodlen" id="btn-act-rodlen" title="Đổi tầm cần xa/gần (3.6m ven bờ -> 7.2m rãnh sâu)">📏 Tầm: 5.4m</button>
-                    <button class="btn-action-sub btn-umbrella" id="btn-act-umbrella" title="Bật / Nghiêng 45° chắn nắng xiên / Gập Ô Câu Đài (Phím O)">⛱️ Ô: Mở</button>
+                    <button class="btn-action-sub btn-umbrella" id="btn-act-umbrella" title="Bật / Nghiêng 45° chắn nắng xiên / Gập Ô Câu Đài (Phím O)">⛱️ Ô: Gập</button>
                     <button class="btn-action-sub btn-zoom" id="btn-act-zoom">🎯 ZOOM (Z)</button>
                     <button class="btn-action-sub btn-stand" id="btn-act-stand">🚶 ĐỨNG (E)</button>
                 </div>
@@ -2254,16 +2254,45 @@ export class UIManager {
             : `🎣 Đã bổ cần${left}! Quan sát phao: Nằm ngang ➔ Đứng ➔ Chìm mất bầu phao...`);
     }
 
+    hasOpenBlockingOverlay() {
+        const gateEl = document.getElementById('gate-rush-overlay');
+        if (gateEl && gateEl.style.display !== 'none') return true;
+        const menuEl = document.getElementById('main-menu-drawer');
+        if (menuEl && menuEl.style.display !== 'none') return true;
+        const modals = document.querySelectorAll('.modal-overlay');
+        for (let i = 0; i < modals.length; i++) {
+            if (modals[i].style.display && modals[i].style.display !== 'none') return true;
+        }
+        return false;
+    }
+
     sitAtCustomBankPosition(playerPos) {
         if (this.lakeOps && this.lakeOps.phase === 'GATE_WAIT') {
             this.showPrompt('⛩️ Cổng hồ chưa mở! Mọi người đang đứng chờ ở cửa hồ lúc 05:55 sáng.');
             return;
         }
+        const hw = this.environment ? this.environment.lakeHalfW : 85;
+        const hd = this.environment ? this.environment.lakeHalfD : 22;
+        const seatPos = playerPos.clone();
+        const distNS = Math.abs(Math.abs(seatPos.z) - hd);
+        const distEW = Math.abs(Math.abs(seatPos.x) - hw);
+        let lookTarget;
+
+        if (distNS <= distEW) {
+            const side = seatPos.z >= 0 ? 1 : -1;
+            seatPos.z = side * (hd - 1.9);
+            lookTarget = new THREE.Vector3(seatPos.x, 0, -side * hd);
+        } else {
+            const side = seatPos.x >= 0 ? 1 : -1;
+            seatPos.x = side * (hw - 1.9);
+            lookTarget = new THREE.Vector3(-side * hw, 0, seatPos.z);
+        }
+
         const spot = {
             id: 'custom_bank_' + Date.now(),
-            name: 'Mép Bờ Đất Ven Hồ',
-            pos: playerPos.clone(),
-            targetLook: new THREE.Vector3(0, 0, 0)
+            name: 'Mép Bờ Kè Ven Hồ',
+            pos: seatPos,
+            targetLook: lookTarget
         };
         this.sitAtSpot(spot);
     }

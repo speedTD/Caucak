@@ -157,17 +157,23 @@ export class PlayerController {
             this.position.y = 1.25; // Tầm mắt chuẩn khi ngồi ghế đài
 
             // Tự động xoay camera nhìn thẳng vuông góc ra mặt hồ chữ nhật
+            const hw = this.environment ? this.environment.lakeHalfW : 85;
+            const hd = this.environment ? this.environment.lakeHalfD : 22;
             let lookX = 0;
             let lookZ = 0;
             if (targetLook) {
                 lookX = targetLook.x;
                 lookZ = targetLook.z;
-            } else if (Math.abs(seatPos.z) >= 48) {
-                lookX = seatPos.x;
-                lookZ = 0;
-            } else if (Math.abs(seatPos.x) >= 78) {
-                lookX = 0;
-                lookZ = seatPos.z;
+            } else {
+                const distNS = Math.abs(Math.abs(seatPos.z) - hd);
+                const distEW = Math.abs(Math.abs(seatPos.x) - hw);
+                if (distNS <= distEW) {
+                    lookX = seatPos.x;
+                    lookZ = 0;
+                } else {
+                    lookX = 0;
+                    lookZ = seatPos.z;
+                }
             }
             const dx = lookX - seatPos.x;
             const dz = lookZ - seatPos.z;
@@ -182,7 +188,8 @@ export class PlayerController {
     standAtGateWaiting() {
         this.isSeated = false;
         this.rushAnim = null;
-        const gateZ = this.environment && this.environment.gatePosition ? this.environment.gatePosition.z : 59.8;
+        const hd = this.environment ? this.environment.lakeHalfD : 22;
+        const gateZ = this.environment && this.environment.gatePosition ? this.environment.gatePosition.z : (hd + 4.8);
         const gateX = this.environment && this.environment.gatePosition ? this.environment.gatePosition.x : -8.0;
         this.position.set(gateX, 1.7, gateZ + 3.6);
         this.yaw = 0.0;
@@ -192,35 +199,74 @@ export class PlayerController {
         this.camera.position.copy(this.position);
     }
 
-    // Hoạt ảnh người chơi chạy chỗ từ Cổng Hồ ra Bến Câu đẹp khi Chủ Hồ vừa mở cửa
+    // Hoạt ảnh người chơi chạy chỗ từ Cổng Hồ vòng theo đường ven bờ ra Bến Câu đẹp (không bao giờ băng qua mặt nước!)
     rushToSpot(spot, onArrivedCallback) {
         this.isSeated = false;
         const startPos = this.position.clone();
+        startPos.y = 1.7;
         const endPos = spot.pos.clone();
         endPos.y = 1.7;
-        const dist = Math.hypot(endPos.x - startPos.x, endPos.z - startPos.z);
+        const directDist = Math.hypot(endPos.x - startPos.x, endPos.z - startPos.z);
 
-        // Nếu đang đứng rất gần bến thì ngồi ngay
-        if (dist < 4.5) {
+        // Nếu đang đứng rất gần bến cùng phía bờ thì ngồi ngay
+        if (directDist < 4.5 && startPos.z * endPos.z >= -4) {
             this.teleportToSpot(spot);
             if (onArrivedCallback) onArrivedCallback(spot);
             return;
         }
 
-        // Tạo điểm trung gian dọc bờ Nam để chạy vòng theo bờ hồ chứ không băng qua mặt nước
-        const midPos = new THREE.Vector3(
-            endPos.x,
-            1.7,
-            startPos.z > 50 ? 56.2 : endPos.z
-        );
+        const hw = this.environment ? this.environment.lakeHalfW : 85;
+        const hd = this.environment ? this.environment.lakeHalfD : 22;
+        const southRoadZ = hd + 2.6;
+        const northRoadZ = -(hd + 2.6);
+        const eastRoadX = hw + 2.6;
+        const westRoadX = -(hw + 2.6);
+
+        const waypoints = [startPos];
+        // Nếu xuất phát từ ngoài cổng hồ (z > southRoadZ), bước qua cổng vào đường bờ Nam trước
+        if (startPos.z > southRoadZ + 0.6) {
+            waypoints.push(new THREE.Vector3(startPos.x, 1.7, southRoadZ));
+        }
+        const curZ = waypoints[waypoints.length - 1].z;
+
+        if (endPos.z >= hd - 6.5) {
+            // Bến nằm ở Bờ Nam
+            waypoints.push(new THREE.Vector3(endPos.x, 1.7, southRoadZ));
+        } else if (endPos.z <= -(hd - 6.5)) {
+            // Bến nằm ở Bờ Bắc -> Chạy vòng qua đầu Đông hoặc đầu Tây gần hơn
+            const useEast = (startPos.x + endPos.x) >= 0;
+            const sideX = useEast ? eastRoadX : westRoadX;
+            if (curZ > 0) {
+                waypoints.push(new THREE.Vector3(sideX, 1.7, southRoadZ));
+            }
+            waypoints.push(new THREE.Vector3(sideX, 1.7, northRoadZ));
+            waypoints.push(new THREE.Vector3(endPos.x, 1.7, northRoadZ));
+        } else {
+            // Bến nằm ở Bờ Đông hoặc Bờ Tây
+            const sideX = endPos.x >= 0 ? eastRoadX : westRoadX;
+            if (Math.abs(curZ) > hd - 2) {
+                waypoints.push(new THREE.Vector3(sideX, 1.7, curZ > 0 ? southRoadZ : northRoadZ));
+            }
+            waypoints.push(new THREE.Vector3(sideX, 1.7, endPos.z));
+        }
+        waypoints.push(endPos);
+
+        // Tính độ dài từng chặng để nội suy tốc độ chạy đều mượt mà
+        const segLengths = [];
+        let totalLen = 0;
+        for (let i = 0; i < waypoints.length - 1; i++) {
+            const d = waypoints[i].distanceTo(waypoints[i + 1]);
+            segLengths.push(d);
+            totalLen += d;
+        }
 
         this.rushAnim = {
             spot,
-            startPos,
-            midPos,
-            endPos,
+            waypoints,
+            segLengths,
+            totalLen: Math.max(0.1, totalLen),
             elapsed: 0,
-            duration: THREE.MathUtils.clamp(dist / 36.0, 1.05, 1.85),
+            duration: THREE.MathUtils.clamp(totalLen / 46.0, 1.05, 2.35),
             onArrivedCallback
         };
     }
@@ -260,15 +306,28 @@ export class PlayerController {
     }
 
     update(delta) {
-        // Xử lý hoạt ảnh Chạy Chỗ từ Cổng Hồ ra Bến Câu
+        // Xử lý hoạt ảnh Chạy Chỗ từ Cổng Hồ vòng theo đường ven hồ ra Bến Câu
         if (this.rushAnim) {
             this.rushAnim.elapsed += delta;
             const t = Math.min(1.0, this.rushAnim.elapsed / this.rushAnim.duration);
+            const targetDist = t * this.rushAnim.totalLen;
             const curPos = new THREE.Vector3();
-            if (t < 0.55) {
-                curPos.lerpVectors(this.rushAnim.startPos, this.rushAnim.midPos, t / 0.55);
-            } else {
-                curPos.lerpVectors(this.rushAnim.midPos, this.rushAnim.endPos, (t - 0.55) / 0.45);
+            let lookTarget = this.rushAnim.spot.targetLook || this.rushAnim.waypoints[this.rushAnim.waypoints.length - 1];
+
+            let acc = 0;
+            const wps = this.rushAnim.waypoints;
+            const lens = this.rushAnim.segLengths;
+            for (let i = 0; i < lens.length; i++) {
+                const segL = lens[i];
+                if (targetDist <= acc + segL || i === lens.length - 1) {
+                    const localT = segL > 0.001 ? THREE.MathUtils.clamp((targetDist - acc) / segL, 0, 1) : 1;
+                    curPos.lerpVectors(wps[i], wps[i + 1], localT);
+                    lookTarget = (i === lens.length - 1 && localT > 0.65 && this.rushAnim.spot.targetLook)
+                        ? this.rushAnim.spot.targetLook
+                        : wps[i + 1];
+                    break;
+                }
+                acc += segL;
             }
 
             // Nhịp bước chạy chân thực của góc nhìn thứ nhất
@@ -276,7 +335,6 @@ export class PlayerController {
             this.position.copy(curPos);
             this.position.y = 1.7 + runBob;
 
-            const lookTarget = t < 0.55 ? this.rushAnim.midPos : (this.rushAnim.spot.targetLook || this.rushAnim.endPos);
             const dx = lookTarget.x - this.position.x;
             const dz = lookTarget.z - this.position.z;
             if (Math.hypot(dx, dz) > 0.2) {
@@ -284,7 +342,7 @@ export class PlayerController {
                 let diff = targetYaw - this.yaw;
                 while (diff > Math.PI) diff -= Math.PI * 2;
                 while (diff < -Math.PI) diff += Math.PI * 2;
-                this.yaw += diff * Math.min(1.0, delta * 9.0);
+                this.yaw += diff * Math.min(1.0, delta * 10.5);
             }
             this.pitch = -0.05;
 
