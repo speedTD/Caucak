@@ -673,47 +673,7 @@ export class NetworkManager {
         keepnet.position.set(-0.95, -0.18, 1.55);
         pierPropsGroup.add(keepnet);
 
-        // 2. Ô Dù Câu Đài Vòm Parabol 12 Múi 2 Tầng Thoáng Gió + Diềm Rủ Chắn Nắng
-        const umbrella = new THREE.Group();
-        const pole = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.026, 0.030, 2.52, 10),
-            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.16 })
-        );
-        pole.position.y = 1.25;
-        umbrella.add(pole);
-
-        if (!this._sharedBotUmbGeo) {
-            const pts = [];
-            for (let s = 0; s <= 10; s++) {
-                const u = s / 10;
-                pts.push(new THREE.Vector2(u * 1.62, 0.42 * (1.0 - Math.pow(u, 1.7))));
-            }
-            this._sharedBotUmbGeo = new THREE.LatheGeometry(pts, 12);
-            this._sharedBotValanceGeo = new THREE.CylinderGeometry(1.62, 1.65, 0.09, 12, 1, true);
-        }
-        const canopyMat = new THREE.MeshStandardMaterial({ color: cfg.umbrellaColor, roughness: 0.45, side: THREE.DoubleSide });
-        const canopy = new THREE.Mesh(this._sharedBotUmbGeo, canopyMat);
-        canopy.position.y = 2.18;
-        canopy.castShadow = true;
-        umbrella.add(canopy);
-
-        const valance = new THREE.Mesh(this._sharedBotValanceGeo, canopyMat);
-        valance.position.y = 2.135;
-        umbrella.add(valance);
-
-        const topVent = new THREE.Mesh(
-            new THREE.ConeGeometry(0.68, 0.22, 12, 1, true),
-            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.5, side: THREE.DoubleSide })
-        );
-        topVent.position.y = 2.60;
-        umbrella.add(topVent);
-
-        umbrella.position.set(-0.88, 0.1, -0.35);
-        umbrella.rotation.z = -0.10;
-        umbrella.rotation.x = 0.08;
-        pierPropsGroup.add(umbrella);
-
-        // 3. Thùng Câu Đài Địa Hình 4 Chân Inox + Bộ Khay Mồi Đa Tầng + Đèn Soi Phao Đêm Ánh Xanh
+        // 2. Thùng Câu Đài Địa Hình 4 Chân Inox + Bộ Khay Mồi Đa Tầng + Đèn Soi Phao Đêm Ánh Xanh
         const seatBox = new THREE.Mesh(
             new THREE.BoxGeometry(0.48, 0.42, 0.38),
             new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.28 })
